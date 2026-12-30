@@ -1076,7 +1076,7 @@ public class DetailActivity extends TvActivity {
             descBtn.setVisibility(View.GONE);
             descBtn.setFocusable(false);
             // 文案写死：站源伪线路名（摸鱼弹幕搜索）不许借任何钮上屏
-            danmakuBtn.setText("弹幕 " + (danmaku != null && danmaku.isEnabled2() ? "开" : "关"));
+            danmakuBtn.setText("弹幕 " + (danmakuWantedOn() ? "开" : "关"));
             layoutBtn.setText("经典版");
             actionRow.removeAllViews();
             actionRow.addView(continueBtn);
@@ -2450,9 +2450,16 @@ public class DetailActivity extends TvActivity {
     }
 
     /** 页签行右端图标状态：弹幕开点亮、已收藏实心星（照原版）。 */
+    /** 弹幕就是开关（Koh 定）：开/关看用户意图，不看数据到没到；
+     *  后台搜/加载不弹窗不弹胶囊提示，数据到了开关开着才显。 */
+    private boolean danmakuWantedOn() {
+        return danmaku != null && (danmaku.isEnabled2()
+                || (!danmakuUserOff && DanmuHelper.isOpen()));
+    }
+
     private void syncTabIcons() {
         if (danmakuTabBtn != null) {
-            danmakuTabBtn.on = danmaku != null && danmaku.isEnabled2();
+            danmakuTabBtn.on = danmakuWantedOn();
             danmakuTabBtn.invalidate();
         }
         if (starIconBtn != null) {
@@ -2519,7 +2526,7 @@ public class DetailActivity extends TvActivity {
     private void syncDock() {
         syncTabIcons();
         if (danmakuBtn != null)
-            danmakuBtn.setText("弹幕 " + (danmaku != null && danmaku.isEnabled2() ? "开" : "关"));
+            danmakuBtn.setText("弹幕 " + (danmakuWantedOn() ? "开" : "关"));
         boolean playing = player != null && player.isPlaying();
         String[] labels = {
                 playing ? "暂停" : "播放",
@@ -2529,7 +2536,7 @@ public class DetailActivity extends TvActivity {
                 "选集",
                 "音轨 " + audioTrackCount + "条",
                 "字幕 " + (subtitleOn ? "开" : "关"),
-                "弹幕 " + (danmaku != null && danmaku.isEnabled2() ? "开" : "关"),
+                "弹幕 " + (danmakuWantedOn() ? "开" : "关"),
                 "倍速 " + speedLabel(speed),
                 skipIntro > 0 ? "片头 " + fmt(skipIntro * 1000L) : "片头",
                 skipOutro > 0 ? "片尾 " + fmt(skipOutro * 1000L) : "片尾",
@@ -2553,7 +2560,7 @@ public class DetailActivity extends TvActivity {
             boolean dim = (i == 2 && episodeIndex <= 0)
                     || (i == 3 && episodeIndex >= episodes().size() - 1)
                     || (i == 6 && !subtitleOn)
-                    || (i == 7 && !(danmaku != null && danmaku.isEnabled2()));
+                    || (i == 7 && !danmakuWantedOn());
             // 置灰走颜色状态列表（聚焦恒深字），不许 setTextColor(int) 覆盖状态列表。
             dock[i].setTextColor(Ui.capsuleTextColor(
                     dim ? Color.argb(140, 255, 255, 255) : Color.WHITE));
@@ -2641,7 +2648,7 @@ public class DetailActivity extends TvActivity {
             case 4: showEpisodesPanel(); break;
             case 5: showAudioTracks(dock[5], null); break;
             case 6: showSubtitles(dock[6], null); break;
-            case 7: toggleDanmaku(); break;
+            case 7: showDanmakuCapsules(); break; // 点开只浮开关+重载两颗胶囊（Koh 定版预览）
             case 8: showSpeed(dock[8], null); break;
             case 9: {
                 // 已设且还在片头区：点按直接跳到片头后；否则截取当前位置
@@ -2668,6 +2675,44 @@ public class DetailActivity extends TvActivity {
             }
             case 11: showMoreSettings(null, -1); break; // 设置直进更多设置，无三行小窗
         }
+    }
+
+    /** 底栏弹幕点开：只浮两颗同款胶囊（弹幕开关/重载弹幕），无面板框，
+     *  左边对齐、浮在弹幕钮上方进度条之上（照定版预览）。 */
+    private void showDanmakuCapsules() {
+        List<String> labels = java.util.Arrays.asList(
+                "弹幕开关  " + (danmakuWantedOn() ? "开" : "关"), "重载弹幕");
+        showPanel(dock[7], labels, -1, idx -> {
+            if (idx == 0) toggleDanmaku(); else reloadDanmaku();
+            syncDock();
+        });
+        int h = dock[7].getHeight() > 0 ? dock[7].getHeight() : Ui.dp(this, 40);
+        for (int i = 0; i < panel.getChildCount(); i++) {
+            Button b = (Button) panel.getChildAt(i);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setTextSize(Ui.sp(this, 15));
+            b.setPadding(Ui.dp(this, 18), Ui.dp(this, 6),
+                    Ui.dp(this, 18), Ui.dp(this, 6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, h);
+            lp.gravity = Gravity.START; // 两颗左边对齐
+            if (i > 0) lp.topMargin = Ui.dp(this, 8);
+            b.setLayoutParams(lp);
+        }
+        View parent = (View) panelScroll.getParent();
+        int[] dockLoc = new int[2], parentLoc = new int[2], progLoc = new int[2];
+        dock[7].getLocationOnScreen(dockLoc);
+        parent.getLocationOnScreen(parentLoc);
+        progressView.getLocationOnScreen(progLoc);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        lp.setMargins(Math.max(0, dockLoc[0] - parentLoc[0]), 0, 0,
+                Math.max(0, parent.getHeight() - (progLoc[1] - parentLoc[1]))
+                        + Ui.dp(this, 6));
+        panelScroll.setLayoutParams(lp);
     }
 
     // ------------------------------------------------------------ 面板（悬浮胶囊，无标题）
@@ -2907,10 +2952,11 @@ public class DetailActivity extends TvActivity {
 
         // —— 弹幕 ——
         int d0 = labels.size();
-        add.accept("弹幕  " + onOff(danmaku != null && danmaku.isEnabled2()), () -> {
+        add.accept("弹幕  " + onOff(danmakuWantedOn()), () -> {
             toggleDanmaku();
             showMoreSettings(backTo, d0);
         });
+        // 重载弹幕已挪到底栏弹幕点开的浮胶囊里（Koh 定版预览），设置组不再放
         add.accept("弹幕设置", () -> showDanmakuSettings(backRow.apply(d0 + 1)));
 
         // —— 屏显只留迷你进度条 ——
@@ -5655,29 +5701,43 @@ public class DetailActivity extends TvActivity {
         }
     }
 
+    /** 重新加载弹幕（单独按钮）：清本集缓存重搜一次，后台进行不弹窗；
+     *  开关状态不变，开着数据到就显，关着只缓存。 */
+    private void reloadDanmaku() {
+        danmakuLoadGen++;
+        cancelDanmakuLoad();
+        danmakuLoading = false;
+        danmakuSearchedKey = "";
+        danmakuFailReason = "";
+        if (wsDanmaku != null) wsDanmaku.close();
+        danmaku.setLiveActive(false);
+        danmaku.setData(null);
+        danmaku.setEnabled2(false);
+        toggleDanmaku(true);
+        syncDock();
+    }
+
     private void toggleDanmaku() { toggleDanmaku(false); }
 
     private void toggleDanmaku(boolean quiet) {
         // 加载中手动按关：取消这一轮（代次作废+落全局关），
         // 数据回来不亮；自动路径加载中不重复发起。
-        if (danmakuLoading && !danmaku.isEnabled2()) {
-            if (quiet) return;
-            danmakuLoadGen++;
-            cancelDanmakuLoad();
-            danmakuLoading = false;
-            danmakuUserOff = true;
-            DanmuHelper.setOpen(false);
-            if (wsDanmaku != null) wsDanmaku.close();
-            danmaku.setLiveActive(false);
-            danmaku.setEnabled2(false);
-            danmakuToast("弹幕已取消");
+        if (danmakuLoading && !danmaku.isEnabled2() && !quiet) {
+            // 加载中按开关只翻开/关，不取消后台搜、不弹提示；
+            // 数据回来开关开着才显，关着只缓存。
+            boolean turnOn = danmakuUserOff || !DanmuHelper.isOpen();
+            danmakuUserOff = !turnOn;
+            DanmuHelper.setOpen(turnOn);
+            if (!turnOn) {
+                if (wsDanmaku != null) wsDanmaku.close();
+                danmaku.setLiveActive(false);
+                danmaku.setEnabled2(false);
+            }
             syncDock();
             return;
         }
-        if (danmaku.isEnabled2()) {
-            danmakuLoadGen++; // 关的同时作废在途加载回调
-            cancelDanmakuLoad();
-            danmakuLoading = false;
+        if (danmaku.isEnabled2() && !quiet) {
+            // 关只藏：已搜到的数据留着，再开直接显不重搜（WS 除外须重连）
             // 手动关掉必须落全局开关：只记本页 danmakuUserOff 的话，退出重进/
             // 换房重连时 DANMU_OPEN 还是开，WS 一连上就自己打开（Koh 真机报）。
             // 手动开写 setOpen(true)，手动关对称写 setOpen(false)。
@@ -5691,8 +5751,8 @@ public class DetailActivity extends TvActivity {
             syncDock();
             return;
         }
-        // 自动路径（quiet）开关关着绝不连不显，只有手动开才连
-        if (quiet && (danmakuUserOff || !DanmuHelper.isOpen())) return;
+        // 自动路径（quiet）= 后台预搜一次备好，开关关着只缓存不显；
+        // 这样手动点开只是开关，直接显，不再现搜。WS 实时不预连。
         if (!quiet) {
             danmakuUserOff = false;
             // 手动开弹幕即视为打开总开关，别因 danmu_open 关着误报未配置
@@ -5702,13 +5762,14 @@ public class DetailActivity extends TvActivity {
         boolean wsNeedsReconnect = WsDanmakuService.normalizeWsUrl(episodeDanmakuUrl) != null
                 && (wsDanmaku == null || !wsDanmaku.isConnected());
         if (danmaku.hasData() && !wsNeedsReconnect) {
-            danmaku.setEnabled2(true);
+            if (danmakuWantedOn()) danmaku.setEnabled2(true);
             syncDock();
             return;
         }
         // 本集自带弹幕（播放结果 danmaku/danmu）优先直载，不依赖弹幕服务配置
         if (!TextUtils.isEmpty(episodeDanmakuUrl)) {
-            if (quiet && !DanmuHelper.isOpen()) return;
+            if (quiet && WsDanmakuService.normalizeWsUrl(episodeDanmakuUrl) != null
+                    && !danmakuWantedOn()) return; // WS 关着不预连
             loadDanmakuUrl(episodeDanmakuUrl, quiet);
             return;
         }
@@ -5716,14 +5777,12 @@ public class DetailActivity extends TvActivity {
         if (wsDanmaku != null) wsDanmaku.close();
         danmaku.setLiveActive(false);
         if (!DanmakuApi.canSearch()) {
-            if (!quiet) danmakuToast("接口未配置弹幕服务，开不了");
-            return;
+            return; // 没配服务开关照翻，不弹提示
         }
         String ep = episodeName();
         String searchKey = lineIndex + ":" + episodeIndex + ":" + ep;
         if (searchKey.equals(danmakuSearchedKey) && !danmakuFailReason.isEmpty()) {
-            if (!quiet) danmakuToast(danmakuFailReason);
-            syncDock();
+            syncDock(); // 本集搜过没找到：开关照翻，不重搜不弹提示
             return;
         }
         danmakuSearchedKey = searchKey;
@@ -5731,8 +5790,7 @@ public class DetailActivity extends TvActivity {
         final int epAtSearch = episodeIndex;
         final int lineAtSearch = lineIndex;
         final int gen = ++danmakuLoadGen;
-        danmakuLoading = true;
-        if (!quiet) danmakuToast("正在找弹幕…");
+        danmakuLoading = true; // 后台搜，不弹重新加载窗/胶囊提示
         // 集号走设置里的集号匹配规则（自定义+预制8条，含 S01E01 文件名），
         // 集名认不出再从片名文件名里认，认出拼「第N集」给弹幕搜索
         int epNo = EpisodeNumbers.parse(ep);
@@ -5740,8 +5798,8 @@ public class DetailActivity extends TvActivity {
         String epForDanmaku = epNo > 0 ? "第" + epNo + "集" : ep;
         DanmakuApi.search(vodName, epForDanmaku, new DanmakuApi.SearchCallback() {
             @Override public void onFound(String url) {
-                // 取消/换集/换线路后旧回调不许把弹幕点亮
-                if (gen != danmakuLoadGen || danmakuUserOff) return;
+                // 换集/换线路后旧回调作废；开关关着也照常缓存，不点亮
+                if (gen != danmakuLoadGen) return;
                 if (episodeIndex == epAtSearch && lineIndex == lineAtSearch)
                     loadDanmakuUrl(url, quiet);
                 else danmakuLoading = false;
@@ -5751,7 +5809,6 @@ public class DetailActivity extends TvActivity {
                 if (gen != danmakuLoadGen) return;
                 danmakuLoading = false;
                 danmakuFailReason = reason == null || reason.isEmpty() ? "没找到弹幕" : reason;
-                if (!quiet && !danmakuUserOff) danmakuToast(danmakuFailReason);
                 syncDock();
             }
         });
@@ -5766,7 +5823,7 @@ public class DetailActivity extends TvActivity {
         if (WsDanmakuService.normalizeWsUrl(url) != null) {
             // 关着就不连：连接动作本身不许把开关打开（旧版无条件 connect+
             // setEnabled2(true)，自动路径漏进来就会自己亮）
-            if (danmakuUserOff || (quiet && !DanmuHelper.isOpen())) {
+            if (!danmakuWantedOn()) {
                 if (wsDanmaku != null) wsDanmaku.close();
                 danmaku.setLiveActive(false);
                 danmaku.setEnabled2(false);
@@ -5785,7 +5842,7 @@ public class DetailActivity extends TvActivity {
                     }
                 });
             }
-            wsDanmakuQuiet = quiet;
+            wsDanmakuQuiet = true; // 开弹幕不弹连接提示
             danmakuLoading = false;
             danmaku.setData(null);
             wsDanmaku.connect(url);
@@ -5798,8 +5855,7 @@ public class DetailActivity extends TvActivity {
         danmaku.setLiveActive(false);
         final int gen = ++danmakuLoadGen;
         cancelDanmakuLoad();
-        danmakuLoading = true;
-        if (!quiet) danmakuToast("正在加载弹幕…");
+        danmakuLoading = true; // 后台加载，不弹提示
         danmakuLoadFuture = DANMAKU_POOL.submit(() -> {
             try {
                 if (gen != danmakuLoadGen) return; // 排队时已换集，不拉了
@@ -5811,18 +5867,15 @@ public class DetailActivity extends TvActivity {
                     if (gen != danmakuLoadGen) return; // 已取消，回来不亮
                     danmakuLoading = false;
                     if (destroyed || isFinishing() || episodeIndex != epAtSearch
-                            || lineIndex != lineAtSearch || danmakuUserOff) return;
-                    danmaku.setData(data);
-                    if (danmaku.hasData()) danmaku.setEnabled2(true);
-                    else if (!quiet) danmakuToast("没找到弹幕");
+                            || lineIndex != lineAtSearch) return;
+                    danmaku.setData(data); // 缓存住，再开直接显
+                    if (danmaku.hasData() && danmakuWantedOn()) danmaku.setEnabled2(true);
                     syncDock();
                 });
             } catch (Exception e) {
                 main.post(() -> {
                     if (gen != danmakuLoadGen) return;
                     danmakuLoading = false;
-                    if (!quiet && !danmakuUserOff)
-                        danmakuToast("弹幕加载失败");
                 });
             }
         });
@@ -6392,7 +6445,7 @@ public class DetailActivity extends TvActivity {
                     statusTv.setText("正在播放：" + episodeName());
                     danmaku.setData(null);
                     danmaku.setEnabled2(false);
-                    if (!danmakuUserOff && Hawk.get(HawkConfig.DANMU_OPEN, true)) toggleDanmaku(true);
+                    toggleDanmaku(true); // 后台预搜一次备好，点开只是开关直接显
                     subtitleTv.setText("");
                     resetSmartSegments();
                     saveHistory();
@@ -6784,7 +6837,7 @@ public class DetailActivity extends TvActivity {
             b.setTextColor(Ui.capsuleTextColor(Ui.TEXT));
         }
         if (danmakuBtn != null) {
-            danmakuBtn.setText("弹幕 " + (danmaku != null && danmaku.isEnabled2() ? "开" : "关"));
+            danmakuBtn.setText("弹幕 " + (danmakuWantedOn() ? "开" : "关"));
             danmakuBtn.setMinWidth(Ui.dp(this, 64));
         }
         if (layoutBtn != null) {
@@ -7225,7 +7278,7 @@ public class DetailActivity extends TvActivity {
         saveHistory();
         danmaku.setData(null);
         danmaku.setEnabled2(false);
-        if (!danmakuUserOff && Hawk.get(HawkConfig.DANMU_OPEN, true)) toggleDanmaku(true);
+        toggleDanmaku(true); // 后台预搜一次备好，点开只是开关直接显
         subtitleTv.setText("");
         syncDock();
     }

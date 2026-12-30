@@ -10752,10 +10752,22 @@ public class SettingsActivity extends TvActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        ticket.addView(list, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // 票据固定原版大小：不管条目多少都不撑高不压扁；
+        // 条目多时右半内部滚动，左票根字不裁。
+        ScrollView listScroll = new ScrollView(this);
+        listScroll.setFocusable(true);
+        listScroll.setVerticalScrollBarEnabled(false);
+        listScroll.setSmoothScrollingEnabled(false);
+        listScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        listScroll.setFillViewport(true);
+        listScroll.addView(list, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ticket.addView(listScroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        rightRows.add(listScroll);
         paneArea.addView(ticket, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 440)));
         pvBtnPair("检查更新", () -> checkUpdateFromHere(),
                 "有新版提醒我", () -> checkUpdateFromHere(), "updBtn");
     }
