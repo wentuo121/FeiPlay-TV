@@ -8341,9 +8341,11 @@ public class SettingsActivity extends TvActivity {
     // ------------------------------------------------------------ 更新日志 / 免责声明 / 关于
     private List<Row> changelogRows() {
         List<Row> rows = new ArrayList<>();
-        rows.add(new Row("v" + appVersionName() + " 原生版", "2026-12-29", null));
+        rows.add(new Row("v" + appVersionName() + " 原生版", "2026-12-30", null));
         String[] items = {
                 "提升速度100倍",
+                "提升流畅100倍",
+                "提升快乐100倍",
         };
         for (String s : items) rows.add(new Row("· " + s, "", null));
         return rows;

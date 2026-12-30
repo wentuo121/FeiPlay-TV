@@ -77,8 +77,9 @@ import java.util.Set;
  *
  * 数值照原版 TV 档量：画布 1280×720dp，顶栏 64、主视觉 (720-64)×0.58=380、
  * 主海报高 380×0.72=274 宽 183、边距 40、海报格 148+间隔 22（7 列）、
- * 继续观看卡 344×194、进度条 300×6、主按钮 54。原版 TV 本就关氛围模糊/
- * 倒影/视差/淡入，这里同样无阴影无模糊、轮播瞬切。
+ * 继续观看卡 344×194、进度条 300×6、主按钮 54。历史主视觉接刮削
+ * 横图铺底+渐变压暗（Koh 2026-12-30 定），无模糊/倒影/视差/淡入、
+ * 无阴影、轮播瞬切；收藏仍实色面板。
  */
 public class LibraryActivity extends TvActivity {
     private static final int ROW_HERO = 0, ROW_SHELF = 1, ROW_TOOLBAR = 2,
@@ -360,9 +361,11 @@ public class LibraryActivity extends TvActivity {
         // 滚动态顶栏底色：列表滚过主视觉后给实底，防海报透到标题下（原版 collapse）
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                // 一滚动就给顶栏实底：旧版滚过主视觉 60% 才实底，
+                // 焦点落到货架时列表小滚一段，眉题/叠层海报正好
+                // 透到副标题、搜索和管理钮下重叠看不清。
                 boolean collapsed = glm.findFirstVisibleItemPosition() > 0
-                        || glm.findFirstVisibleItemPosition() == 0
-                        && rv.computeVerticalScrollOffset() > dp(heroH * 0.6f);
+                        || rv.computeVerticalScrollOffset() > dp(2);
                 bar.setBackgroundColor(collapsed ? Ui.BG : Color.TRANSPARENT);
             }
         });
@@ -972,7 +975,10 @@ public class LibraryActivity extends TvActivity {
                     || it.name == null || it.name.isEmpty()) continue;
             if (!seen.add(it.sourceKey + ":" + it.vodId)) continue;
             HeroArt hit = HeroArt.cachedByKey(this, it.sourceKey, it.vodId);
-            if (hit != null && hit.poster != null && !hit.poster.isEmpty())
+            // 海报和横图都有才算刮完：只看海报会把缺横图的条目
+            // 永久跳过，历史主视觉背景永远等不到图。
+            if (hit != null && hit.poster != null && !hit.poster.isEmpty()
+                    && hit.backdrop != null && !hit.backdrop.isEmpty())
                 continue;
             Movie.Video v = new Movie.Video();
             v.id = it.vodId;
@@ -2664,6 +2670,7 @@ public class LibraryActivity extends TvActivity {
     private class HeroHolder extends RecyclerView.ViewHolder {
         TextView eyebrow, eyebrowTrail, title, watched, pct, duration;
         View eyebrowDot, progressRow, durationRow, chipRow;
+        ImageView bgImg;
         ProgressView progress;
         View playBtn, delBtn;
         TextView playText;
@@ -2684,6 +2691,34 @@ public class LibraryActivity extends TvActivity {
         // 列表已有 40 边距，主视觉内容再往外扩回屏边后自带 40（原版 bleed）
         root.setPadding(-dp(40), 0, -dp(40), 0);
 
+        ImageView bgImg = null;
+        if (historyMode) {
+            // 历史主视觉背景：刮削横图整幅铺底（只用横图，不拿
+            // 竖海报硬裁，免得图到了再突变）。没刮到时透明，
+            // 露出页底色；刮到后 scrapeRefresh 重绑主视觉即出图。
+            bgImg = new ImageView(this);
+            bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            bgImg.setAlpha(0.92f);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            blp.setMargins(-dp(40), 0, -dp(40), 0);
+            root.addView(bgImg, blp);
+            // 左压暗保文字、上下渐变融进页底（顶栏下也读得清）
+            View shade = new View(this);
+            shade.setBackground(new LayerDrawable(new Drawable[]{
+                    new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                            new int[]{argbBg(224), argbBg(150), argbBg(28)}),
+                    new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{argbBg(170), Color.TRANSPARENT,
+                                    Color.TRANSPARENT, Ui.BG}),
+            }));
+            FrameLayout.LayoutParams shlp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            shlp.setMargins(-dp(40), 0, -dp(40), 0);
+            root.addView(shade, shlp);
+        }
         FrameLayout panel = new FrameLayout(this);
         if (!historyMode) {
             // 收藏 D 版：实色面板+细边、方角
@@ -2699,7 +2734,7 @@ public class LibraryActivity extends TvActivity {
         row.setGravity(Gravity.BOTTOM);
         row.setClipChildren(false);
         if (historyMode) {
-            row.setPadding(dp(40), dp(64), dp(40), dp(compact ? 6 : 14));
+            row.setPadding(dp(40), dp(72), dp(40), dp(compact ? 6 : 14));
             root.addView(row, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2926,7 +2961,12 @@ public class LibraryActivity extends TvActivity {
         float stackW = historyMode ? heroPosterW * 1.74f : favPosterW + 68;
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 dp(stackW), dp(stackH));
-        if (historyMode) slp.bottomMargin = 0;
+        if (historyMode) {
+            slp.bottomMargin = 0;
+            // 叠层顶对齐（内容区已避开 64 顶栏）：旧版随行底对齐，
+            // 屏矮/字大时海报顶冲进顶栏盖住搜索和管理钮。
+            slp.gravity = Gravity.TOP;
+        }
         row.addView(stackBox, slp);
         List<View> stack = new ArrayList<>();
         List<ImageView> stackImgs = new ArrayList<>();
@@ -2995,6 +3035,7 @@ public class LibraryActivity extends TvActivity {
         }
 
         HeroHolder holder = new HeroHolder(root);
+        holder.bgImg = bgImg;
         holder.eyebrow = eyebrow;
         holder.eyebrowTrail = eyebrowTrail;
         holder.eyebrowDot = dot;
@@ -3045,10 +3086,41 @@ public class LibraryActivity extends TvActivity {
         });
     }
 
+    /** 页底色带透明度（背景渐变用，跟主题走）。 */
+    private static int argbBg(int alpha) {
+        return Color.argb(alpha, Color.red(Ui.BG), Color.green(Ui.BG),
+                Color.blue(Ui.BG));
+    }
+
+    /** 历史主视觉背景只接刮削横图：没刮到/刮不到就清掉露页底，
+     *  不拿竖海报垫（垫了横图到时突变，右小卡同教训）；
+     *  换条目先清旧图，不挂上一部的背景。 */
+    private void bindHeroBackdrop(HeroHolder h, Item it) {
+        if (h.bgImg == null) return;
+        HeroArt art = HeroArt.cachedByKey(this, it.sourceKey, it.vodId);
+        String backdrop = art != null && art.backdrop != null
+                ? art.backdrop : "";
+        Object tag = h.bgImg.getTag();
+        boolean same = !backdrop.isEmpty() && tag instanceof String
+                && ((String) tag).startsWith(backdrop + "|");
+        if (!same) {
+            com.bumptech.glide.Glide.with(this).clear(h.bgImg);
+            h.bgImg.setTag(null);
+            h.bgImg.setImageDrawable(null);
+        }
+        if (backdrop.isEmpty()) return;
+        // 解码尺寸封顶 1280 宽（32 位再经 imgDim 降档），
+        // 背景有渐变压暗，不必按物理屏全尺寸解码占内存。
+        int w = Math.min(dp(1280), dp(screenDpW));
+        int hh = dp(64 + heroH);
+        Ui.loadPoster(this, h.bgImg, backdrop, w, hh, 0);
+    }
+
     private void bindHero(HeroHolder h) {
         Item it = heroItem();
         if (it == null) return;
         if (historyMode) {
+            bindHeroBackdrop(h, it);
             h.eyebrow.setText(it.inProgress ? "继续观看" : "最近看过");
             h.eyebrowTrail.setText("  ·  " + relativeTime(it.updateTime));
             h.eyebrowDot.setVisibility(View.VISIBLE);
