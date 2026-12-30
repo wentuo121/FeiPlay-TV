@@ -5257,6 +5257,23 @@ public class SettingsActivity extends TvActivity {
             setStatus(now ? "自动跳片头片尾已开：智能匹配和手动设的都到点自动跳"
                     : "自动跳片头片尾已关：智能和手动设的都不自动跳");
         }));
+        String[] learnSkipNames = {"关", "提示后跳", "直接跳"};
+        for (int li = 0; li < 2; li++) {
+            final boolean isIntro = li == 0;
+            String learnKey = isIntro ? "learn_skip_intro_mode" : "learn_skip_outro_mode";
+            Integer learnV = Hawk.get(learnKey, 2);
+            int learnIdx = learnV == null ? 2 : Math.max(0, Math.min(2, learnV));
+            String learnTitle = isIntro ? "自动跳片头（自己学）" : "自动跳片尾（自己学）";
+            rows.add(new Row(learnTitle, learnSkipNames[learnIdx] + " ›", () ->
+                    showChoice(learnTitle, learnSkipNames, learnIdx, pick -> {
+                        Hawk.put(learnKey, pick);
+                        backToRightList();
+                        setStatus(learnTitle + "：" + learnSkipNames[pick]);
+                    })).choices(learnSkipNames, learnIdx, pick -> {
+                        Hawk.put(learnKey, pick);
+                        setStatus(learnTitle + "：" + learnSkipNames[pick]);
+                    }));
+        }
         boolean resume = Prefs.bool("mobile_resume_progress", true);
         rows.add(new Row("记忆播放进度", onOff(resume), () -> {
             Hawk.put("mobile_resume_progress", !resume);
@@ -5314,7 +5331,7 @@ public class SettingsActivity extends TvActivity {
                 "默认画面比例",
                 "与其他应用互斥", "自动播放", "显示播放背景",
                 "自动播放下一集", "下一集预加载", "下一集预缓存",
-                "预缓存量", "无缝衔播", "播放失败自动换源", "自动换源等待时间", "自动跳片头片尾", "记忆播放进度", "记忆播放倍速",
+                "预缓存量", "无缝衔播", "播放失败自动换源", "自动换源等待时间", "自动跳片头片尾", "自动跳片头（自己学）", "自动跳片尾（自己学）", "记忆播放进度", "记忆播放倍速",
                 "弹幕提示", "集号匹配规则",
                 "默认倍速", "快进快退步长", "长按倍速",
                 "历史记录条数", "清除观看历史", "清除全部收藏",
@@ -5413,17 +5430,20 @@ public class SettingsActivity extends TvActivity {
                     Hawk.put(HawkConfig.DANMU_SPEED, dspVals[pick]);
                     
                 }));
+        // 弹幕行数一行 2/3/4/5 直接选（Koh 定，不要上半屏/大半屏/全屏那种）；
+        // 旧存量 8/14（大半屏/全屏）钳到 5 行显示，选一次就落盘新值。
         Integer lines = Hawk.get(HawkConfig.DANMU_MAX_LINE, 3);
-        int ln = lines == null ? 8 : lines;
-        int[] lineVals = {4, 8, 14};
-        int lineIdx = ln <= 4 ? 0 : ln >= 12 ? 2 : 1;
-        rows.add(new Row("显示区域", new String[]{"上半屏", "大半屏", "全屏"}[lineIdx] + " ›", () ->
-                showChoice("弹幕显示区域", new String[]{"上半屏", "大半屏", "全屏"}, lineIdx, pick -> {
-                    Hawk.put(HawkConfig.DANMU_MAX_LINE, lineVals[pick]);
+        int ln = lines == null ? 3 : lines;
+        int[] lineVals = {2, 3, 4, 5};
+        String[] lineNames = {"2行", "3行", "4行", "5行"};
+        int lineIdx = Math.max(0, Math.min(3, ln - 2));
+        rows.add(new Row("弹幕行数", lineNames[lineIdx] + " ›", () ->
+                showChoice("弹幕行数", lineNames, lineIdx, pick -> {
+                    DanmuHelper.setMaxLine(lineVals[pick]);
                     backToRightList();
-                })).choices(new String[]{"上半屏", "大半屏", "全屏"}, lineIdx, pick -> {
-                    Hawk.put(HawkConfig.DANMU_MAX_LINE, lineVals[pick]);
-                    
+                })).choices(lineNames, lineIdx, pick -> {
+                    DanmuHelper.setMaxLine(lineVals[pick]);
+
                 }));
         boolean random = Prefs.bool(HawkConfig.DANMU_RANDOM_COLOR, false);
         rows.add(new Row("配色", (random ? "随机色" : "原色") + " ›", () ->
@@ -8321,15 +8341,9 @@ public class SettingsActivity extends TvActivity {
     // ------------------------------------------------------------ 更新日志 / 免责声明 / 关于
     private List<Row> changelogRows() {
         List<Row> rows = new ArrayList<>();
-        rows.add(new Row("v" + appVersionName() + " 原生版", "2026-12-28", null));
+        rows.add(new Row("v" + appVersionName() + " 原生版", "2026-12-29", null));
         String[] items = {
-                "详情页新布局改名剧场版，经典版可切回",
-                "应用内更新，有新版弹窗，用户自愿更新不自动下载",
-                "设置页15项全部重做，能直接选的选上直接生效",
-                "主题全局生效，焦点框白框粉框可选全局统一",
-                "首页大海报图字一起出，刮削图落盘缓存，蓝块退源图",
-                "首页分类筛选可展开收起",
-                "弹幕预览卡缩小，LogVar在卡下边，保存自动测试通不通",
+                "提升速度100倍",
         };
         for (String s : items) rows.add(new Row("· " + s, "", null));
         return rows;
@@ -8344,7 +8358,7 @@ public class SettingsActivity extends TvActivity {
                 {"使用责任", "用户应确保所配置的接口与所观看的内容符合所在地法律法规，并自行承担由此产生的全部责任。请勿用于观看、下载或传播未经授权的作品。"},
                 {"不规避技术措施", "本应用不包含破解、去除 DRM、绕过付费墙或规避版权保护措施的功能。"},
                 {"担保与责任限制", "软件按现状提供，不作任何明示或默示担保。因使用或无法使用本软件造成的任何直接或间接损失，作者与贡献者不承担责任。"},
-                {"开源协议", "FeiPlay 基于 Koreplay 二次开发，采用 GNU Affero General Public License v3.0（AGPL-3.0）开源。分发修改版须保留版权与署名、提供完整对应源码并以相同协议授权；协议全文见项目仓库 LICENSE，版权与第三方来源见 NOTICE。"},
+                {"开源协议", "FeiPlay 基于 Koreplay 二次开发，采用 GNU Affero General Public License v3.0（AGPL-3.0）开源，原作者 wentuo121，原项目仓库 github.com/wentuo121/FeiPlay-TV。改包或二次分发须保留原作者与上游署名、挂原仓库链接、标注修改、公开完整对应源码并以相同协议授权，不得闭源或冒充官方版；协议全文见仓库 LICENSE，版权与第三方来源见 NOTICE。"},
                 {"权利人通知", "如权利人认为本应用侵犯其合法权益，请通过项目仓库的 Issue 说明具体内容与权利依据，核实后我们会及时处理。"},
         };
         for (String[] c : clauses) rows.add(new Row(c[0], c[1], null));
@@ -8371,9 +8385,11 @@ public class SettingsActivity extends TvActivity {
         rows.add(new Row("开源协议", "AGPL-3.0", null));
         rows.add(new Row("版权与来源声明", "NOTICE", null));
         rows.add(new Row("分发须知",
-                "保留版权与署名，按协议提供完整对应源码、标注修改并履行同许可义务。"
-                        + "修改版提供远程网络交互时，须按协议向用户提供源码。"
-                        + "请勿抹去作者署名、违规闭源分发或冒充官方。", null));
+                "改包或二次分发须保留原作者 wentuo121 与上游 Koreplay 署名，"
+                        + "在分发页和关于页挂原仓库 github.com/wentuo121/FeiPlay-TV，"
+                        + "标注修改、公开完整对应源码并以 AGPL-3.0 授权；"
+                        + "网络提供修改版同样要给源码。不得抹署名、闭源分发或冒充官方版，"
+                        + "换名换包名也一样。", null));
         rows.add(new Row("使用提醒",
                 "本应用不提供影视内容或影视源。请合法使用内容，谨慎添加第三方接口与扩展，"
                         + "保护账号和隐私。软件按现状提供，详细说明见本页下方免责声明及协议全文。",
@@ -9596,7 +9612,15 @@ public class SettingsActivity extends TvActivity {
                 break; }
             case "自动跳片头片尾":
                 row.sec("播放行为").icon("跳", 0xFFEC4899)
-                        .subtitle("与 TMDB「智能匹配片头片尾」同一个开关");
+                        .subtitle("智能匹配开关，与 TMDB「智能匹配片头片尾」同一个");
+                break;
+            case "自动跳片头（自己学）":
+                row.sec("播放行为").icon("头", 0xFFEC4899)
+                        .subtitle("第一集快进跳过片头或按「片头」记位置，以后每集自动跳；跳错 5 秒内按返回撤销");
+                break;
+            case "自动跳片尾（自己学）":
+                row.sec("播放行为").icon("尾", 0xFFEC4899)
+                        .subtitle("在片尾手动切下一集或按「片尾」记位置，以后到点自动跳；时长差太多只提示");
                 break;
             case "记忆播放进度":
                 row.sec("播放行为").icon("忆", 0xFF3B82F6);
@@ -9984,7 +10008,7 @@ public class SettingsActivity extends TvActivity {
         addDanmakuRow(byTitle, "字号", "基本", "字", 0xFFEC4899, null);
         addDanmakuRow(byTitle, "不透明度", "基本", "透", 0xFFEC4899, null);
         addDanmakuRow(byTitle, "滚动速度", "基本", "速", 0xFFEC4899, null);
-        addDanmakuRow(byTitle, "显示区域", "基本", "区", 0xFFEC4899, null);
+        addDanmakuRow(byTitle, "弹幕行数", "基本", "行", 0xFFEC4899, null);
         // 配色
         addDanmakuRow(byTitle, "配色模式", "配色", "色", 0xFFEC4899, null);
         addDanmakuRow(byTitle, "保留彩色弹幕", "配色", "彩", 0xFF8B5CF6,
@@ -10931,9 +10955,11 @@ public class SettingsActivity extends TvActivity {
         proto.addView(protoHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView protoBody = Ui.text(this,
-                "FeiPlay 基于 Koreplay 二次开发，采用 GNU Affero General Public "
-                        + "License v3.0 开源。分发修改版须保留版权与署名、提供完整对应源码"
-                        + "并以相同协议授权。", 12.5f, palette()[3]);
+                "FeiPlay 基于 Koreplay 二次开发，原作者 wentuo121，采用 GNU Affero "
+                        + "General Public License v3.0 开源。原仓库 "
+                        + "github.com/wentuo121/FeiPlay-TV。改包或二次分发须保留原作者与"
+                        + "上游署名、挂原仓库链接、标注修改、公开完整对应源码并以相同协议"
+                        + "授权，不得闭源或冒充官方版。", 12.5f, palette()[3]);
         protoBody.setLineSpacing(0, 1.44f);
         LinearLayout.LayoutParams protoBodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

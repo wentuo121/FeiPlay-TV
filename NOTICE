@@ -3,8 +3,13 @@ Copyright (C) 2026 wentuo121
 
 FeiPlay 是 Koreplay 的二次开发（Android TV 版），包名 com.feiplay.tv.native，
 以 GNU Affero General Public License v3.0 授权，全文见 LICENSE。
-分发本软件或其修改版时，须保留本声明与上游版权、标注修改、
-提供完整对应源码并以相同协议授权。
+分发本软件或其修改版（包括只发 APK 的打包分发）时，按 AGPL-3.0 须：
+保留本声明、原作者署名（wentuo121）与上游版权，不得抹去或改成自己的；
+在分发页面、仓库说明和应用「关于」页挂出原项目仓库链接
+https://github.com/wentuo121/FeiPlay-TV ；
+标注修改内容与日期，公开完整对应源码并以 AGPL-3.0 相同协议授权，
+通过网络提供修改版服务时同样向用户提供对应源码，不得闭源分发；
+不得冒充 wentuo121 发布的官方版，换名、换图标或换包名分发同样适用。
 
 上游项目：Koreplay https://github.com/ingriddaleusag-dotcom/Koreplay
 以下为上游版权与第三方来源声明原文保留：
