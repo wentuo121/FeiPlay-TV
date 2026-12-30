@@ -12,7 +12,10 @@ https://github.com/wentuo121/FeiPlay-TV ；
 不得冒充 wentuo121 发布的官方版，换名、换图标或换包名分发同样适用。
 
 上游项目：Koreplay https://github.com/ingriddaleusag-dotcom/Koreplay
-以下为上游版权与第三方来源声明原文保留：
+以下为上游版权与第三方来源声明原文保留。其中 app-mobile、Node.js
+运行时、PeekPro 等是上游移动端内容，不在本 TV 分支的包里，
+保留原文只是为了不抹上游声明；本分支实际包含的第三方见
+third_party/media3 等目录。
 
 ---
 Koreplay
