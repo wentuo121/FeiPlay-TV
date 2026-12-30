@@ -510,25 +510,17 @@ public class LibraryActivity extends TvActivity {
         return d;
     }
 
-    /** 焦点白框 overlay（只圈图片/卡面，标题在框外）：黑衬+白框细框贴边，
-     *  旧三层共11dp吃图边缘，选中看着封面被裁（同 Ui.posterFrame）。 */
+    /** 焦点框 overlay（只圈图片/卡面，标题在框外）：走 Ui.posterFrame
+     *  双色描边（外白/粉+内深黑，Koh 2026-12-29 定方案二）。 */
     private View ringOverlay(float radiusDp) {
         View ring = new View(this);
-        ring.setBackground(ringBg(radiusDp));
+        ring.setBackground(Ui.posterFrame(this, radiusDp));
         ring.setDuplicateParentStateEnabled(true);
         return ring;
     }
 
     private Drawable ringBg(float radiusDp) {
-        GradientDrawable outer = roundBg(Color.TRANSPARENT, Color.BLACK, 1, radiusDp + 1);
-        GradientDrawable mid = roundBg(Color.TRANSPARENT, Ui.focusColor(), 2, radiusDp);
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{outer, mid});
-        int i1 = dp(1);
-        layer.setLayerInset(1, i1, i1, i1, i1);
-        StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, layer);
-        s.addState(new int[]{}, roundBg(Color.TRANSPARENT, Color.TRANSPARENT, 0, radiusDp));
-        return s;
+        return Ui.posterFrame(this, radiusDp);
     }
 
     private void makeFocusable(View v, Fid fid, View.OnClickListener click,

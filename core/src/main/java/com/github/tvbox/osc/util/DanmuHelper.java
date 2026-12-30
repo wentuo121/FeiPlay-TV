@@ -27,12 +27,14 @@ public class DanmuHelper {
         Hawk.put(HawkConfig.DANMU_ENGINE, frame ? 0 : 1);
     }
 
+    /** 弹幕行数只 2~5 行（Koh 定，一行 2/3/4/5 直接选，不要半屏那种）；
+     *  旧存量大半屏 8 / 全屏 14 读出来钳到 5。 */
     public static int getMaxLine() {
-        return Hawk.get(HawkConfig.DANMU_MAX_LINE, 3);
+        return clamp(Hawk.get(HawkConfig.DANMU_MAX_LINE, 3), 2, 5);
     }
 
     public static void setMaxLine(int line) {
-        Hawk.put(HawkConfig.DANMU_MAX_LINE, clamp(line, 1, 15));
+        Hawk.put(HawkConfig.DANMU_MAX_LINE, clamp(line, 2, 5));
     }
 
     public static float getSpeed() {

@@ -1838,31 +1838,10 @@ public class TmdbDetailActivity extends TvActivity {
         });
     }
 
-    /** 卡图焦点框：照 Ui.posterFrame 两层描边（黑衬+白/粉框），
-     *  但半径跟卡图走——posterFrame 写死 10dp，12/14/16 的卡框图对不上。
-     *  radiusDp 传 999 即圆框（圆头像）。 */
+    /** 卡图焦点框：走 Ui.posterFrame 双色描边（外白/粉+内深黑，
+     *  Koh 2026-12-29 定方案二），半径跟卡图走；999 即圆框（圆头像）。 */
     private StateListDrawable cardFrame(float radiusDp) {
-        float r = Ui.cornerDp(radiusDp);
-        // 细框黑1+白2贴边（同 Ui.posterFrame）：旧三层共11dp吃图边缘，
-        // 选中看着封面被裁。
-        LayerDrawable layer = new LayerDrawable(new android.graphics.drawable.Drawable[]{
-                frameLayer(Color.BLACK, 1, r),
-                frameLayer(Ui.focusColor(), 2, Math.max(0, r - 1))});
-        int i1 = Ui.dp(this, 1);
-        layer.setLayerInset(1, i1, i1, i1, i1);
-        StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, layer);
-        s.addState(new int[]{}, roundBg(Color.TRANSPARENT, 0, Math.max(0, r - 2)));
-        return s;
-    }
-
-    private GradientDrawable frameLayer(int stroke, int strokeDp, float radiusDp) {
-        GradientDrawable d = stroke == Ui.focusColor()
-                ? Ui.focusDrawable() : new GradientDrawable();
-        d.setColor(Color.TRANSPARENT);
-        d.setCornerRadius(Ui.dp(this, radiusDp));
-        d.setStroke(Ui.dp(this, strokeDp), stroke);
-        return d;
+        return (StateListDrawable) Ui.posterFrame(this, radiusDp);
     }
 
     private String minutesText(int minutes) {

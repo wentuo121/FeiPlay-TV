@@ -411,6 +411,13 @@ public class DetailActivity extends TvActivity {
     private int skipIntro = 0, skipOutro = 0;
     private boolean introApplied = false, outroStopped = false;
     private String skipLoadedFor = null;
+    // 自己学片头片尾（方案一）：模式 0关 1提示后跳 2直接跳（默认直接跳，
+    // 与旧手动设好就自动跳一致）；学会时记总时长，换源时长差太多只提示。
+    private int skipBaselineDurSec = 0;
+    private int learnedPromptKind = 0; // 1片头 2片尾
+    private int learnedUndoKind = 0, learnedUndoEp = -1;
+    private long learnedUndoPos = -1, learnedUndoUntil = 0;
+    private long seekLearnFromPos = -1;
     private boolean subtitleOn = true;
     private int audioTrackCount = 0;
     private float speed = 1f;
@@ -2630,7 +2637,7 @@ public class DetailActivity extends TvActivity {
                 playEpisode(episodeIndex, true);
                 break;
             case 2: playEpisode(episodeIndex - 1); break;
-            case 3: playEpisode(episodeIndex + 1); break;
+            case 3: maybeLearnOutro(); playEpisode(episodeIndex + 1); break;
             case 4: showEpisodesPanel(); break;
             case 5: showAudioTracks(dock[5], null); break;
             case 6: showSubtitles(dock[6], null); break;
@@ -3022,7 +3029,7 @@ public class DetailActivity extends TvActivity {
             actions.add(act);
         };
         add.accept("行数  " + DanmuHelper.getMaxLine(), () -> {
-            int next = DanmuHelper.getMaxLine() >= 6 ? 1 : DanmuHelper.getMaxLine() + 1;
+            int next = DanmuHelper.getMaxLine() >= 5 ? 2 : DanmuHelper.getMaxLine() + 1;
             DanmuHelper.setMaxLine(next);
             if (danmaku != null) danmaku.refreshParams();
             showDanmakuSettings(backTo);
@@ -3078,7 +3085,7 @@ public class DetailActivity extends TvActivity {
         java.util.Map<Integer, java.util.function.IntFunction<String>> adj =
                 new java.util.HashMap<>();
         adj.put(0, dir -> {
-            int next = Math.max(1, Math.min(6, DanmuHelper.getMaxLine() + dir));
+            int next = Math.max(2, Math.min(5, DanmuHelper.getMaxLine() + dir));
             DanmuHelper.setMaxLine(next);
             if (danmaku != null) danmaku.refreshParams();
             return "行数  " + next;
@@ -4845,6 +4852,7 @@ public class DetailActivity extends TvActivity {
         segmentCancelBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
         segmentCancelBtn.setContentDescription("取消跳过");
         segmentCancelBtn.setOnClickListener(v -> {
+            if (dismissLearnedPrompt()) return;
             if (segmentActive != null) dismissSegment(segmentActive);
         });
         segmentCancelBtn.setOnFocusChangeListener((v, f) -> { if (f) pokeControls(); });
@@ -5396,6 +5404,7 @@ public class DetailActivity extends TvActivity {
 
     private void onSegmentCapsuleClick() {
         pokeControls();
+        if (handleLearnedCapsuleClick()) return;
         if (segmentUndoPos >= 0 && System.currentTimeMillis() < segmentUndoUntil) {
             long back = segmentUndoPos;
             segmentUndoPos = -1;
@@ -5425,6 +5434,14 @@ public class DetailActivity extends TvActivity {
      */
     private void updateSegmentCapsule(long pos, long dur) {
         if (segmentRow == null) return;
+        if (learnedUndoKind > 0
+                && System.currentTimeMillis() >= learnedUndoUntil) {
+            learnedUndoKind = 0; learnedUndoEp = -1; learnedUndoPos = -1;
+            if (learnedPromptKind == 0) hideSegmentRow();
+        }
+        if (learnedUndoKind > 0 || learnedPromptKind > 0) {
+            if (!dramaMode && episodeIndex >= 0) { showLearnedCapsule(); return; }
+        }
         // 自动倒计时不绑全屏：小窗播放也要自动跳，胶囊只在全屏显示。
         // 旧逻辑非全屏直接 return，详情小窗里智能片头片尾永远不触发。
         if (dramaMode || episodeIndex < 0 || dur <= 0) {
@@ -5529,6 +5546,7 @@ public class DetailActivity extends TvActivity {
         long stepMs = seekStepMs() * (1 + repeat / 4);
         long duration = player.getDuration();
         long base = pendingSeekTarget >= 0 ? pendingSeekTarget : player.getCurrentPosition();
+        if (pendingSeekTarget < 0) seekLearnFromPos = player.getCurrentPosition();
         long target = base + direction * stepMs;
         segmentManualSeekAt = target;
         for (Object[] seg : smartSegments)
@@ -5538,6 +5556,8 @@ public class DetailActivity extends TvActivity {
         if (duration > 0 && target > duration) target = duration;
         if (repeat == 0 && pendingSeekTarget < 0) {
             player.seekTo(target);
+            if (direction > 0) maybeLearnIntro(seekLearnFromPos, target);
+            seekLearnFromPos = -1;
         } else {
             pendingSeekTarget = target;
             main.removeCallbacks(commitSeekRunnable);
@@ -5553,8 +5573,14 @@ public class DetailActivity extends TvActivity {
     }
 
     private void commitPendingSeek() {
-        if (pendingSeekTarget >= 0 && player != null) player.seekTo(pendingSeekTarget);
+        if (pendingSeekTarget >= 0 && player != null) {
+            long target = pendingSeekTarget;
+            player.seekTo(target);
+            if (seekLearnFromPos >= 0 && target > seekLearnFromPos)
+                maybeLearnIntro(seekLearnFromPos, target);
+        }
         pendingSeekTarget = -1;
+        seekLearnFromPos = -1;
     }
 
     /** 中央快进提示胶囊：半透明黑底细白边（无模糊无阴影），图标字+秒数+目标时间+进度条。 */
@@ -5824,6 +5850,7 @@ public class DetailActivity extends TvActivity {
         skipLoadedFor = key;
         skipIntro = skipPrefs().getInt("intro_" + key, 0);
         skipOutro = skipPrefs().getInt("outro_" + key, 0);
+        skipBaselineDurSec = skipPrefs().getInt("dur_" + key, 0);
         if (skipIntro == 0 && skipOutro == 0) {
             // 照 A 键名兜底：备份恢复/原版存的 mobile_skip_* 也认
             Integer hi = Hawk.get("mobile_skip_intro_" + key, 0);
@@ -5855,6 +5882,129 @@ public class DetailActivity extends TvActivity {
         return 10 * 60_000L;
     }
 
+    private int learnedSkipMode(boolean intro) {
+        Integer v = Hawk.get(intro ? "learn_skip_intro_mode"
+                : "learn_skip_outro_mode", 2);
+        return v == null ? 2 : Math.max(0, Math.min(2, v));
+    }
+
+    private boolean skipDurationMismatch(long durMs) {
+        if (skipBaselineDurSec <= 0 || durMs <= 0) return false;
+        long diff = Math.abs(durMs / 1000 - skipBaselineDurSec);
+        return diff > Math.max(180L, skipBaselineDurSec * 15L / 100L);
+    }
+
+    private void recordSkipBaseline(long durMs) {
+        if (durMs <= 0) return;
+        skipBaselineDurSec = (int) (durMs / 1000);
+        skipPrefs().edit().putInt("dur_" + skipKey(), skipBaselineDurSec).apply();
+    }
+
+    /** 自己学片头：没设过时，用户从开头附近一次快进落到片头区内，就记落点。 */
+    private void maybeLearnIntro(long fromPos, long targetPos) {
+        if (skipIntro > 0 || player == null || episodeIndex < 0) return;
+        long dur = player.getDuration();
+        if (dur <= 0 || fromPos < 0 || fromPos > 120_000L) return;
+        if (targetPos - fromPos < 20_000L || targetPos > opEdLimitMs(dur)) return;
+        int seconds = Math.max(1, (int) ((targetPos + 500) / 1000));
+        recordSkipBaseline(dur);
+        setSkip(seconds, skipOutro);
+        introApplied = true; // 本集已手动跳过，不再自动跳一次
+        Toast.makeText(this, "已记住片头 " + fmt(seconds * 1000L)
+                + "，下一集自动跳过", Toast.LENGTH_LONG).show();
+    }
+
+    /** 自己学片尾：没设过时，用户在片尾区手动切下一集，就记还剩多久。 */
+    private void maybeLearnOutro() {
+        if (skipOutro > 0 || player == null || episodeIndex < 0) return;
+        long pos = player.getCurrentPosition(), dur = player.getDuration();
+        if (dur <= 0 || pos <= 0) return;
+        long remain = dur - pos;
+        if (remain <= 0 || remain > opEdLimitMs(dur)) return;
+        int seconds = Math.max(1, (int) ((remain + 500) / 1000));
+        recordSkipBaseline(dur);
+        setSkip(skipIntro, seconds);
+        outroStopped = true;
+        Toast.makeText(this, "已记住片尾 " + fmt(seconds * 1000L)
+                + "，以后到点自动跳", Toast.LENGTH_LONG).show();
+    }
+
+    private void showLearnedCapsule() {
+        if (segmentRow == null || segmentBtn == null) return;
+        boolean undo = learnedUndoKind > 0
+                && System.currentTimeMillis() < learnedUndoUntil;
+        if (!undo && learnedPromptKind == 0) return;
+        segmentBtn.setText(undo ? "↩ 撤销跳过"
+                : learnedPromptKind == 1 ? "⏭ 跳过片头" : "⏭ 跳过片尾 · 下一集");
+        segmentBtn.setTextColor(Ui.capsuleTextColor(Color.WHITE));
+        if (segmentFill != null) segmentFill.setLevel(0);
+        if (segmentCancelBtn != null)
+            segmentCancelBtn.setVisibility(undo ? View.GONE : View.VISIBLE);
+        String layoutKey = controlsVisible ? "chrome" : "idle";
+        segmentRow.setTag(layoutKey);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
+                segmentRow.getLayoutParams();
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        if (controlsVisible) lp.setMargins(0, 0, Ui.dp(this, 44), Ui.dp(this, 150));
+        else lp.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
+        segmentRow.setLayoutParams(lp);
+        segmentRow.setVisibility(fullscreen ? View.VISIBLE : View.GONE);
+        if (fullscreen) segmentRow.bringToFront();
+        main.removeCallbacks(segmentTick);
+        main.postDelayed(segmentTick, 250);
+    }
+
+    private boolean handleLearnedCapsuleClick() {
+        long now = System.currentTimeMillis();
+        if (learnedUndoKind > 0 && now < learnedUndoUntil) {
+            int kind = learnedUndoKind, ep = learnedUndoEp;
+            long pos = learnedUndoPos;
+            learnedUndoKind = 0; learnedUndoEp = -1; learnedUndoPos = -1;
+            learnedUndoUntil = 0;
+            hideSegmentRow();
+            if (kind == 1 && player != null && ep == episodeIndex) {
+                introApplied = true; // 撤销后本集不再自动跳
+                player.seekTo(Math.max(0, pos));
+            } else if (kind == 2 && ep >= 0 && ep != episodeIndex) {
+                resumePos = Math.max(0, pos);
+                resumeForEpisode = ep;
+                playEpisode(ep);
+                outroStopped = true;
+            }
+            return true;
+        }
+        if (learnedPromptKind == 1 && player != null) {
+            learnedPromptKind = 0;
+            introApplied = true;
+            learnedUndoKind = 1; learnedUndoEp = episodeIndex;
+            learnedUndoPos = player.getCurrentPosition();
+            learnedUndoUntil = now + 5000;
+            player.seekTo(skipIntro * 1000L);
+            Toast.makeText(this, "已跳过片头", Toast.LENGTH_SHORT).show();
+            showLearnedCapsule();
+            return true;
+        }
+        if (learnedPromptKind == 2) {
+            learnedPromptKind = 0;
+            outroStopped = true;
+            hideSegmentRow();
+            int next = episodeIndex < episodes().size() - 1 ? episodeIndex + 1 : -1;
+            if (next >= 0 && Hawk.get("mobile_auto_next", true)) playEpisode(next);
+            else if (player != null) player.pause();
+            return true;
+        }
+        return false;
+    }
+
+    private boolean dismissLearnedPrompt() {
+        if (learnedPromptKind == 0) return false;
+        if (learnedPromptKind == 1) introApplied = true;
+        else outroStopped = true;
+        learnedPromptKind = 0;
+        hideSegmentRow();
+        return true;
+    }
+
     private void captureSkipIntro() {
         long pos = Math.max(0, player.getCurrentPosition());
         long dur = Math.max(0, player.getDuration());
@@ -5869,11 +6019,12 @@ public class DetailActivity extends TvActivity {
             return;
         }
         int seconds = Math.max(1, (int) ((pos + 500) / 1000));
+        recordSkipBaseline(dur);
         setSkip(seconds, skipOutro);
         Toast.makeText(this, "已设置跳过片头 " + fmt(seconds * 1000L)
-                        + (Prefs.bool("tmdbSegmentMatchEnabled", false)
-                                ? "，下一集自动跳过"
-                                : "，开「自动跳片头片尾」后下一集自动跳"),
+                        + (learnedSkipMode(true) == 2 ? "，下一集自动跳过"
+                                : learnedSkipMode(true) == 1 ? "，下一集会提示跳过"
+                                : "，自动跳片头已关"),
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -5892,13 +6043,14 @@ public class DetailActivity extends TvActivity {
             return;
         }
         int seconds = Math.max(1, (int) ((remain + 500) / 1000));
+        recordSkipBaseline(dur);
         setSkip(skipIntro, seconds);
         outroStopped = true; // 防截取后、跳集前 tick 的自动跳重复触发
         Toast.makeText(this, "已设置跳过片尾 " + fmt(seconds * 1000L)
                 + (jumpAfter ? "，直接下一集"
-                        : Prefs.bool("tmdbSegmentMatchEnabled", false)
-                                ? "，以后到点自动跳"
-                                : "，开「自动跳片头片尾」后到点自动跳"),
+                        : learnedSkipMode(false) == 2 ? "，以后到点自动跳"
+                                : learnedSkipMode(false) == 1 ? "，以后到点会提示"
+                                : "，自动跳片尾已关"),
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -5945,21 +6097,58 @@ public class DetailActivity extends TvActivity {
                 && player.getPlaybackState() == Player.STATE_READY) {
             if (pos >= skipIntro * 1000L + 500) {
                 introApplied = true;
+                if (learnedPromptKind == 1) { learnedPromptKind = 0; hideSegmentRow(); }
             } else if (pos > 300) {
-                introApplied = true;
-                player.seekTo(skipIntro * 1000L);
-                Toast.makeText(this, "已跳过片头", Toast.LENGTH_SHORT).show();
+                int mode = learnedSkipMode(true);
+                if (mode == 0) {
+                    introApplied = true;
+                } else if (mode == 1 || skipDurationMismatch(dur)) {
+                    if (learnedPromptKind != 1) {
+                        learnedPromptKind = 1;
+                        if (skipDurationMismatch(dur))
+                            Toast.makeText(this, "这集时长和记住的不一样，先不自动跳片头",
+                                    Toast.LENGTH_LONG).show();
+                    }
+                    showLearnedCapsule();
+                } else {
+                    introApplied = true;
+                    learnedUndoKind = 1; learnedUndoEp = episodeIndex;
+                    learnedUndoPos = pos;
+                    learnedUndoUntil = System.currentTimeMillis() + 5000;
+                    player.seekTo(skipIntro * 1000L);
+                    Toast.makeText(this, "已跳过片头，5 秒内按返回可撤销",
+                            Toast.LENGTH_SHORT).show();
+                    showLearnedCapsule();
+                }
             }
         }
         if (dur > 0 && skipOutro > 0 && !outroStopped
                 && pos >= dur - skipOutro * 1000L) {
+            int mode = learnedSkipMode(false);
+            if (mode == 0) { outroStopped = true; return; }
+            if (mode == 1 || skipDurationMismatch(dur)) {
+                if (learnedPromptKind != 2) {
+                    learnedPromptKind = 2;
+                    if (skipDurationMismatch(dur))
+                        Toast.makeText(this, "这集时长和记住的不一样，先不自动跳片尾",
+                                Toast.LENGTH_LONG).show();
+                }
+                showLearnedCapsule();
+                return;
+            }
             outroStopped = true;
             boolean autoNext = Hawk.get("mobile_auto_next", true);
             int next = episodeIndex < episodes().size() - 1 ? episodeIndex + 1 : -1;
+            learnedUndoKind = 2; learnedUndoEp = episodeIndex;
+            learnedUndoPos = pos;
+            learnedUndoUntil = System.currentTimeMillis() + 5000;
             if (autoNext && next >= 0) {
-                Toast.makeText(this, "已跳过片尾", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "已跳过片尾，5 秒内按返回可撤销",
+                        Toast.LENGTH_SHORT).show();
                 playEpisode(next);
+                showLearnedCapsule();
             } else {
+                learnedUndoKind = 0;
                 player.pause();
                 Toast.makeText(this, "已到片尾", Toast.LENGTH_SHORT).show();
             }
@@ -5970,6 +6159,7 @@ public class DetailActivity extends TvActivity {
         // 1600ms 保命中（64 位 750ms 照旧），下面还有精确定时兜底。
         long seamlessWindow = Ui.lite32() ? 1600 : 750;
         if (dur > 2000 && skipOutro == 0 && skipIntro > 0 && !outroStopped
+                && learnedSkipMode(false) == 2
                 && preloadQueued && preloadIdx >= 0 && preloadIdx != episodeIndex
                 && pos >= dur - seamlessWindow && Hawk.get("mobile_auto_next", true)) {
             outroStopped = true;
@@ -6792,10 +6982,17 @@ public class DetailActivity extends TvActivity {
         if (!refresh && preloadQueued && idx == preloadIdx && !preloadExpired() && player != null
                 && player.getMediaItemCount() > player.getCurrentMediaItemIndex() + 1) {
             // 照 A seekToQueuedNext(skipIntro)：直接落下一集片头后，不闪片头帧
-            introApplied = skipIntro > 0;
+            boolean directIntro = skipIntro > 0 && learnedSkipMode(true) == 2;
+            introApplied = directIntro;
             outroStopped = false;
             awaitingStart = false; // 预载已直接落片头后，不等起播看门狗
-            player.seekTo(player.getCurrentMediaItemIndex() + 1, skipIntro * 1000L);
+            if (directIntro) {
+                learnedUndoKind = 1; learnedUndoEp = idx;
+                learnedUndoPos = 0;
+                learnedUndoUntil = System.currentTimeMillis() + 8000;
+            }
+            player.seekTo(player.getCurrentMediaItemIndex() + 1,
+                    directIntro ? skipIntro * 1000L : 0L);
             if (resumed) player.play();
             else {
                 player.pause();
@@ -6839,6 +7036,7 @@ public class DetailActivity extends TvActivity {
         pendingAutoEpisode = -1;
         introApplied = false;
         outroStopped = false;
+        learnedPromptKind = 0;
         // 只刷旧/新两格：notifyDataSetChanged 会把选集格里正聚焦的按钮拆掉丢焦。
         if (prevIndex >= 0 && prevIndex < eps.size() && prevIndex != idx)
             episodeAdapter.notifyItemChanged(dramaMode ? prevIndex : dispPos(prevIndex));
@@ -6989,9 +7187,14 @@ public class DetailActivity extends TvActivity {
         long startPos = 0;
         if (resumePos > 0 && resumeForEpisode == episodeIndex) {
             startPos = resumePos;
-        } else if (skipIntro > 0) {
+        } else if (skipIntro > 0 && learnedSkipMode(true) == 2) {
+            // 直接跳才起播落片头后；提示/关从头播，autoSkip 再出提示胶囊。
+            // 时长差太多时起播还不知本集时长，落点后撤销胶囊保底。
             startPos = skipIntro * 1000L;
             introApplied = true;
+            learnedUndoKind = 1; learnedUndoEp = episodeIndex;
+            learnedUndoPos = 0;
+            learnedUndoUntil = System.currentTimeMillis() + 8000;
         }
         long knownDur = player.getDuration();
         if (startPos > 0 && knownDur > 0) {
@@ -8117,6 +8320,10 @@ public class DetailActivity extends TvActivity {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_BACK) {
+                if (fullscreen && learnedUndoKind > 0
+                        && System.currentTimeMillis() < learnedUndoUntil
+                        && handleLearnedCapsuleClick()) return true; // 撤销自动跳
+                if (fullscreen && dismissLearnedPrompt()) return true;
                 if (fullscreen && cancelSegmentPrompt()) return true; // 智能跳过倒计时先取消
                 if (panelVisible()) {
                     // 子面板返回回上一级面板（从哪进回哪），一级面板才收回胶囊。
@@ -8145,7 +8352,7 @@ public class DetailActivity extends TvActivity {
             if (dramaMode && fullscreen && !panelVisible() && !controlsVisible) {
                 // 照现版：上下换集、确认暂停/播放、左右快进退 10 秒
                 if (code == KeyEvent.KEYCODE_DPAD_UP) { playEpisode(episodeIndex - 1); return true; }
-                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { playEpisode(episodeIndex + 1); return true; }
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { maybeLearnOutro(); playEpisode(episodeIndex + 1); return true; }
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
                     if (player != null) { if (player.isPlaying()) player.pause(); else player.play(); }
                     return true;
@@ -8849,7 +9056,7 @@ public class DetailActivity extends TvActivity {
     private void applyEpCardStyle(EpisodeAdapter.Holder h, boolean focused) {
         if (h.card == null) return;
         if (h.cinemaCard) {
-            // 上下影院卡：焦点白框只包剧照+粉播放钮，正在播集名粉字
+            // 上下影院卡：焦点双色描边只包剧照+粉播放钮，正在播集名粉字
             if (h.thumbBox != null) h.thumbBox.setForeground(focused ? h.bgFocused
                     : h.playingState ? h.bgPlaying : h.bgNormal);
             h.nameTv.setTextColor(h.playingState ? Ui.PINK : Ui.TEXT);
@@ -8956,7 +9163,7 @@ public class DetailActivity extends TvActivity {
                 h.nameTv = nameTv; h.playBtn = playBtn; h.cinemaCard = true;
                 h.bgNormal = epCardBg(Color.TRANSPARENT, Color.argb(60, 255, 255, 255), 1f);
                 h.bgPlaying = epCardBg(Color.TRANSPARENT, Ui.PINK, 1.5f);
-                h.bgFocused = epCardBg(Color.TRANSPARENT, Ui.focusColor(), 2f);
+                h.bgFocused = Ui.posterFrameFocused(DetailActivity.this, 10);
                 card.setOnFocusChangeListener((v, has) -> applyEpCardStyle(h, has));
                 return h;
             }

@@ -790,20 +790,38 @@ final class Ui {
         return FOLDER_NOTE_PATTERN.matcher(sb.toString()).matches();
     }
 
-    /** 海报图片焦点框：黑衬边+白框两描边，白底/黑底封面都看得见。只圈图片。
-     *  旧版黑5+白4+内黑2叠在图内共吃约11dp边缘，选中时封面看着被裁一圈、
-     *  没选中完整（Koh真机照片大横幅）。改细框黑1+白2共3dp贴边，
-     *  不再吃图。 */
+    /** 海报图片焦点框（Koh 2026-12-29 定方案二·双色描边）：
+     *  外线跟所选焦点色走（白框白线/粉框粉线）2dp，内线深黑 2dp，
+     *  贴卡边。白底封面靠内黑线、深色封面靠外白线，都看得清。
+     *  旧版外黑1+内白2：黑太细、白贴白底封面看不见（星河白底卡真机）。
+     *  只圈图片不圈标题；全局封面焦点都走这里，各页不再自画。 */
     static Drawable posterFrame(Context c) {
-        GradientDrawable outer = round(Color.TRANSPARENT, Color.BLACK, dp(c, 1), dp(c, cornerDp(10)));
-        GradientDrawable mid = round(Color.TRANSPARENT, focusColor(), dp(c, 2), dp(c, cornerDp(9)));
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{outer, mid});
-        int i1 = dp(c, 1);
-        layer.setLayerInset(1, i1, i1, i1, i1);
+        return posterFrame(c, 10);
+    }
+
+    /** 同上，半径跟卡图走（12/14/16 的卡、999 圆头像）。 */
+    static Drawable posterFrame(Context c, float radiusDp) {
+        float r = cornerDp(radiusDp);
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, layer);
-        s.addState(new int[]{}, round(Color.TRANSPARENT, Color.TRANSPARENT, 0, dp(c, cornerDp(8))));
+        s.addState(new int[]{android.R.attr.state_focused},
+                posterFrameFocused(c, radiusDp));
+        s.addState(new int[]{}, round(Color.TRANSPARENT, Color.TRANSPARENT,
+                0, dp(c, Math.max(0, r - 2))));
         return s;
+    }
+
+    /** 双色描边聚焦层本身：手动切前景的卡（剧场版选集剧照，
+     *  焦点在整卡不在图上、状态列表认不到）直接拿这一层。 */
+    static Drawable posterFrameFocused(Context c, float radiusDp) {
+        float r = cornerDp(radiusDp);
+        GradientDrawable outer = round(Color.TRANSPARENT, focusColor(),
+                dp(c, 2), dp(c, r));
+        GradientDrawable inner = round(Color.TRANSPARENT, Color.BLACK,
+                dp(c, 2), dp(c, Math.max(0, r - 2)));
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{outer, inner});
+        int inset = dp(c, 2);
+        layer.setLayerInset(1, inset, inset, inset, inset);
+        return layer;
     }
 
     /**
