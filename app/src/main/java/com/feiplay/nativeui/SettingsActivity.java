@@ -8346,6 +8346,7 @@ public class SettingsActivity extends TvActivity {
                 "提升速度100倍",
                 "提升流畅100倍",
                 "提升快乐100倍",
+                "紧急修复100倍",
         };
         for (String s : items) rows.add(new Row("· " + s, "", null));
         return rows;
