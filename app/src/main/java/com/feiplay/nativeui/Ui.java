@@ -101,8 +101,9 @@ final class Ui {
             {0xFF1D0A16, 0xFF33162A, 0xFFBCA6B4, 0xFFF06BA8},
     };
 
-    /** 播放缓冲（Koh 2026-12-29 定）：64 位改回旧版，往前囤
-     *  300 秒、时长优先、目标 384MB，不按内存封顶；32 位不改回，
+    /** 播放缓冲（Koh 2026-12-29 定，12-30 起播攒改 1 秒照 Kore）：
+     *  64 位往前囤 300 秒、起播攒 1 秒、卡住重攒 3 秒、时长优先、
+     *  目标 384MB，不按内存封顶；32 位不改回，
      *  保持改小封顶那套（与核心层 ExoPlayer 32 位分支同口径：
      *  最多 60 秒、字节上限按堆比例减半、下限 12MB、时长优先关，
      *  否则字节上限不生效）。 */
@@ -124,7 +125,7 @@ final class Ui {
         return new DefaultLoadControl.Builder()
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .setBackBuffer(0, false)
-                .setBufferDurationsMs(30_000, 300_000, 1_500, 3_000)
+                .setBufferDurationsMs(30_000, 300_000, 1_000, 3_000)
                 .setTargetBufferBytes(384 * 1024 * 1024)
                 .build();
     }

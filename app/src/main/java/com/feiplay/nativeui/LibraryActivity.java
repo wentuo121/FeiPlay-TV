@@ -3282,7 +3282,7 @@ public class LibraryActivity extends TvActivity {
         }
         class Holder extends RecyclerView.ViewHolder {
             ImageView bgImg, poster;
-            TextView title, watched, remain;
+            TextView title, watched, source, remain;
             ProgressView progress;
             View check;
             Holder(View root) { super(root); }
@@ -3346,6 +3346,20 @@ public class LibraryActivity extends TvActivity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             wlp.topMargin = dp(4);
             col.addView(watched, wlp);
+            // 站源胶囊：卡片中间空位（看到下面、还剩上面），
+            // 每张卡带自己站源，取不到不显示
+            TextView source = Ui.text(LibraryActivity.this, "", Ui.SP_BODY_S,
+                    Color.rgb(255, 220, 120));
+            source.setSingleLine(true);
+            source.setEllipsize(TextUtils.TruncateAt.END);
+            source.setPadding(dp(12), dp(4), dp(12), dp(4));
+            source.setBackground(roundBg(Color.argb(150, 0, 0, 0),
+                    Color.argb(220, 255, 255, 255), 1, 999));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = dp(10);
+            col.addView(source, slp);
             View spacer = new View(LibraryActivity.this);
             col.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
             LinearLayout remainRow = new LinearLayout(LibraryActivity.this);
@@ -3385,6 +3399,7 @@ public class LibraryActivity extends TvActivity {
             h.poster = poster;
             h.title = title;
             h.watched = watched;
+            h.source = source;
             h.remain = remain;
             h.progress = progress;
             h.check = check;
@@ -3396,6 +3411,12 @@ public class LibraryActivity extends TvActivity {
             h.watched.setText(it.watchedText == null ? "" : it.watchedText);
             h.watched.setVisibility(it.watchedText == null
                     || it.watchedText.isEmpty() ? View.GONE : View.VISIBLE);
+            if (it.sourceName != null && !it.sourceName.isEmpty()) {
+                h.source.setText("站源：" + it.sourceName);
+                h.source.setVisibility(View.VISIBLE);
+            } else {
+                h.source.setVisibility(View.GONE);
+            }
             // 末卡右边距归零：右端与内层右 padding 40 对齐，不多 18
             RecyclerView.LayoutParams cardLp =
                     (RecyclerView.LayoutParams) h.itemView.getLayoutParams();

@@ -8171,6 +8171,7 @@ public class SettingsActivity extends TvActivity {
             }
         }
         boolean crash = f.getName().startsWith("crash_");
+        boolean exit = f.getName().startsWith("exit_");
         LinearLayout detail = new LinearLayout(this);
         detail.setOrientation(LinearLayout.VERTICAL);
         detail.setPadding(Ui.dp(this, 14), Ui.dp(this, 14),
@@ -8178,8 +8179,8 @@ public class SettingsActivity extends TvActivity {
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
         headRow.setGravity(Gravity.CENTER_VERTICAL);
-        headRow.addView(iconTile(crash ? "崩" : "行",
-                crash ? C_DANGER : 0xFF6366F1, 44),
+        headRow.addView(iconTile(crash ? "崩" : exit ? "退" : "行",
+                crash || exit ? C_DANGER : 0xFF6366F1, 44),
                 new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
         LinearLayout headTexts = new LinearLayout(this);
         headTexts.setOrientation(LinearLayout.VERTICAL);
@@ -8190,11 +8191,12 @@ public class SettingsActivity extends TvActivity {
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView head = Ui.text(this, crash ? "崩溃日志" : "运行日志", 18, Ui.TEXT);
+        TextView head = Ui.text(this, crash ? "崩溃日志"
+                : exit ? "异常退出记录" : "运行日志", 18, Ui.TEXT);
         head.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         titleRow.addView(head);
-        TextView badge = badgeView(crash ? "CRASH" : "RUNTIME",
-                crash ? C_DANGER : 0xFF6366F1);
+        TextView badge = badgeView(crash ? "CRASH" : exit ? "EXIT" : "RUNTIME",
+                crash || exit ? C_DANGER : 0xFF6366F1);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -9619,7 +9621,7 @@ public class SettingsActivity extends TvActivity {
                 break;
             case "自动跳片头（自己学）":
                 row.sec("播放行为").icon("头", 0xFFEC4899)
-                        .subtitle("第一集快进跳过片头或按「片头」记位置，以后每集自动跳；跳错 5 秒内按返回撤销");
+                        .subtitle("第一集快进跳过片头或按「片头」记位置，以后每集自动跳");
                 break;
             case "自动跳片尾（自己学）":
                 row.sec("播放行为").icon("尾", 0xFFEC4899)
@@ -11030,7 +11032,8 @@ public class SettingsActivity extends TvActivity {
         int crashCount = 0;
         for (File f : logs) {
             total += f.length();
-            if (f.getName().startsWith("crash_")) crashCount++;
+            if (f.getName().startsWith("crash_")
+                    || f.getName().startsWith("exit_")) crashCount++;
         }
         // 健康仪表四卡（定版图）：接口/直播/弹幕/崩溃，状态读真实配置与日志
         TextView healthTitle = Ui.text(this, "最近记录", 19, Color.WHITE);
@@ -11087,7 +11090,8 @@ public class SettingsActivity extends TvActivity {
         // 崩溃日志组
         boolean anyCrash = false;
         for (File f : logs) {
-            if (!f.getName().startsWith("crash_")) continue;
+            if (!f.getName().startsWith("crash_")
+                    && !f.getName().startsWith("exit_")) continue;
             anyCrash = true;
             addRow(logFileRow(f, "崩溃日志"));
         }
@@ -11108,7 +11112,8 @@ public class SettingsActivity extends TvActivity {
                 .subtitle("排查爬虫源 / 接口问题时打开"));
         boolean anyRuntime = false;
         for (File f : logs) {
-            if (f.getName().startsWith("crash_")) continue;
+            if (f.getName().startsWith("crash_")
+                    || f.getName().startsWith("exit_")) continue;
             anyRuntime = true;
             addRow(logFileRow(f, "运行日志"));
         }
@@ -11168,12 +11173,15 @@ public class SettingsActivity extends TvActivity {
 
     private Row logFileRow(File f, String section) {
         boolean crash = f.getName().startsWith("crash_");
+        boolean exit = f.getName().startsWith("exit_");
         String when = new SimpleDateFormat("MM-dd HH:mm", Locale.ROOT)
                 .format(new Date(f.lastModified()));
-        Row row = new Row(crash ? "崩溃于 " + when : "运行日志",
+        Row row = new Row(crash ? "崩溃于 " + when
+                        : exit ? "异常退出于 " + when : "运行日志",
                 fmtSize(f.length()) + " ›", () -> showLogFile(f, ""))
                 .sec(section)
-                .icon(crash ? "崩" : "行", crash ? C_DANGER : 0xFF6366F1)
+                .icon(crash ? "崩" : exit ? "退" : "行",
+                        crash || exit ? C_DANGER : 0xFF6366F1)
                 .subtitle(f.getName() + " · 最近写入 " + when);
         return row;
     }

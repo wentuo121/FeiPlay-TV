@@ -249,6 +249,10 @@ public class TmdbDetailActivity extends TvActivity {
         if (isToolName(vodName) && !cleanTopTitle(keywordTitle).isEmpty())
             vodName = keywordTitle;
         title = cleanTopTitle(seedTitle);
+        // 诊断面包屑：进程死在这页，下次启动日志里能看到死在哪部剧
+        com.github.tvbox.osc.util.DiagnosticLogger.writeBreadcrumb(
+                "详情样式二", vodSourceKey,
+                title.isEmpty() ? vodName : title);
         year = seedYear;
         poster = seedPoster;
         backdrop = seedBackdrop; // 竖海报带字不当横图，右上不冒重复剧名
@@ -3824,6 +3828,21 @@ public class TmdbDetailActivity extends TvActivity {
         // DetailActivity 按季/集号在源集名里定位真集，定位不到才退顺序号。
         if (hasVodRef()) {
             Intent detail = new Intent(this, DetailActivity.class);
+            // 已匹配的 TMDB 编号/类型/IMDb/各季集数直传播放页（照 Kore），
+            // 片段匹配不用在播放页按片名重刮一遍。
+            if (tmdbId > 0) {
+                detail.putExtra("tmdbId", tmdbId);
+                detail.putExtra("tmdbIsMovie", isMovie);
+                if (!imdbId.isEmpty()) detail.putExtra("tmdbImdbId", imdbId);
+                StringBuilder counts = new StringBuilder();
+                for (Season sn : seasons) {
+                    if (sn.number <= 0 || sn.episodeCount <= 0) continue;
+                    if (counts.length() > 0) counts.append(',');
+                    counts.append(sn.number).append(':').append(sn.episodeCount);
+                }
+                if (counts.length() > 0)
+                    detail.putExtra("tmdbSeasonCounts", counts.toString());
+            }
             detail.putExtra("sourceKey", vodSourceKey);
             detail.putExtra("vodId", vodId);
             detail.putExtra("name", vodName.isEmpty() ? title : vodName);
