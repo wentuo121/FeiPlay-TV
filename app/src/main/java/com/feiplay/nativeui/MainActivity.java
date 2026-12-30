@@ -99,6 +99,10 @@ public class MainActivity extends TvActivity {
     private int pageCount = 1;
     private boolean loadingList = false;
     private boolean configLoading = false;
+    // 冷启动真刷在飞标记：onResume/同意免责/点首页的普通补加载不许
+    // 把它取消掉换回吃缓存（旧版首帧后连发两轮，第二轮就把第一轮吞了）
+    private boolean coldConfigRefreshActive = false;
+    private String coldConfigApiUrl = "";
     private int configGeneration = 0;
     private int listGeneration = 0;
     private String lastSortSourceKey = "";
@@ -228,6 +232,13 @@ public class MainActivity extends TvActivity {
     private String bannerItemKey = "";
     // 刮削图加载失败记 3 分钟：期间直接用源封面，不反复打死图留蓝块
     private final java.util.Map<String, Long> heroImgBad = new java.util.HashMap<>();
+    // 右卡等刮削横图：不先垫竖海报硬裁、横图到再突变换图（真机两图即此）；
+    // 等超时才退源海报。按卡记条目键+超时任务，重复 fill 不重置计时。
+    private final String[] sideArtWaitKeys = new String[3];
+    private final String[] sideLoadedPrimaries = new String[3];
+    private final Runnable[] sideArtTimeouts = new Runnable[3];
+    private final java.util.Set<String> sideArtTimedOut =
+            new java.util.HashSet<>();
     private boolean bannerPicLandscape = false;
     private int heroIndex = 0;
     private int categoryReturnPos = -1; // 分类行↓离开时记下，横幅/海报↑回原分类
@@ -329,8 +340,11 @@ public class MainActivity extends TvActivity {
         showHomeCache();
         if (!disclaimerAccepted()) showDisclaimerGate();
         else { maybeStartupRecommend(); scheduleUpdateCheck(); AnonStats.schedule(this); }
-        // 首帧先画骨架，接口加载延后到首帧后，不挡画面出现。
-        rootFrame.post(this::reloadConfig);
+        // 首帧先画骨架+铺快照秒开，接口延后到首帧后后台真联网刷新，
+        // 不吃上次配置缓存（接口作者更新站源冷启动也要生效），不挡画面。
+        coldConfigRefreshActive = true;
+        coldConfigApiUrl = shownApiUrl;
+        rootFrame.post(() -> reloadConfig(false, true));
         rootFrame.postDelayed(this::showLastCrashIfAny,
                 Ui.lite32() ? 4000 : 1500);
     }
@@ -1342,13 +1356,21 @@ public class MainActivity extends TvActivity {
 
     private void loadHeroImg(ImageView iv, String primary, String fallbackPic,
                              int wPx, int hPx, boolean fit) {
-        try { loadHeroImgInner(iv, primary, fallbackPic, wPx, hPx, fit); }
-        catch (Throwable ignored) {}
+        loadHeroImg(iv, primary, fallbackPic, wPx, hPx, fit, true);
+    }
+
+    private void loadHeroImg(ImageView iv, String primary, String fallbackPic,
+                             int wPx, int hPx, boolean fit,
+                             boolean padFallback) {
+        try {
+            loadHeroImgInner(iv, primary, fallbackPic, wPx, hPx, fit,
+                    padFallback);
+        } catch (Throwable ignored) {}
     }
 
     private void loadHeroImgInner(ImageView iv, String primary,
                                   String fallbackPic, int wPx, int hPx,
-                                  boolean fit) {
+                                  boolean fit, boolean padFallback) {
         String fb = fallbackPic == null ? "" : fallbackPic;
         if (primary == null || primary.isEmpty() || primary.equals(fb)) {
             loadImg(iv, fb, wPx, hPx, fit);
@@ -1363,7 +1385,8 @@ public class MainActivity extends TvActivity {
             // 源封面（海报墙同图多半已缓存），刮削图到了再换，不留
             // 深蓝块干等。垫底走裸 Glide 不带失败回调，避免失败链
             // 反过来抢直连标记；直连成功会取消垫底请求防后到覆盖。
-            if (!fb.isEmpty() && !Ui.hasDirectCached(primary, wPx, hPx)) {
+            if (padFallback && !fb.isEmpty()
+                    && !Ui.hasDirectCached(primary, wPx, hPx)) {
                 Object fbModel = Ui.picModel(fb);
                 if (fbModel != null) {
                     com.bumptech.glide.RequestBuilder<
@@ -1807,9 +1830,57 @@ public class MainActivity extends TvActivity {
         float contentW = 1280f - Ui.EDGE_DP * 2;
         float weight = homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
         float cardWDp = (contentW - 16f) / (weight + 1f);
-        loadHeroImg(sideImgs[i], primary, fallback,
-                Math.min(1280, Ui.dp(this, cardWDp)),
-                Math.min(1280, Ui.dp(this, cardH)));
+        int imgW = Math.min(1280, Ui.dp(this, cardWDp));
+        int imgH = Math.min(1280, Ui.dp(this, cardH));
+        String sideKey = HeroArt.keyOf(sourceKey, v);
+        // 刮削还没回来：先空卡等横图，不垫竖海报硬裁再突变换横图；
+        // 6 秒还没刮到才退源海报（刮削失败/没匹配不留空卡）。
+        boolean artPending = backdrop.isEmpty() && art == null
+                && HeroArt.active() && !sideArtTimedOut.contains(sideKey);
+        if (artPending) {
+            if (!sideKey.equals(sideArtWaitKeys[i])) {
+                if (sideArtTimeouts[i] != null)
+                    main.removeCallbacks(sideArtTimeouts[i]);
+                sideArtWaitKeys[i] = sideKey;
+                sideLoadedPrimaries[i] = null;
+                try { Glide.with(this).clear(sideImgs[i]); }
+                catch (Throwable ignored) {}
+                sideImgs[i].setImageDrawable(null);
+                final Movie.Video waitItem = v;
+                Runnable timeout = () -> {
+                    if (!sideKey.equals(sideArtWaitKeys[i])) return;
+                    sideArtWaitKeys[i] = null;
+                    sideArtTimeouts[i] = null;
+                    if (sideArtTimedOut.size() > 64) sideArtTimedOut.clear();
+                    sideArtTimedOut.add(sideKey);
+                    int[] idx = sideIndices();
+                    if (i < idx.length && sideKey.equals(HeroArt.keyOf(
+                            sourceKey, posterAdapter.item(idx[i]))))
+                        fillSide(i, waitItem,
+                                HeroArt.cached(this, sourceKey, waitItem));
+                };
+                sideArtTimeouts[i] = timeout;
+                main.postDelayed(timeout, 6000);
+            }
+        } else {
+            if (sideArtTimeouts[i] != null) {
+                main.removeCallbacks(sideArtTimeouts[i]);
+                sideArtTimeouts[i] = null;
+            }
+            sideArtWaitKeys[i] = null;
+            if (!primary.equals(sideLoadedPrimaries[i])) {
+                sideLoadedPrimaries[i] = primary;
+                if (!Ui.hasDirectCached(primary, imgW, imgH)) {
+                    try { Glide.with(this).clear(sideImgs[i]); }
+                    catch (Throwable ignored) {}
+                    sideImgs[i].setImageDrawable(null);
+                }
+            }
+            // 右卡不垫源海报：横图没下完先空卡，到了整卡铺满一次到位，
+            // 不先竖图硬裁再突变换横图；横图真失败才退源海报。
+            loadHeroImg(sideImgs[i], primary, fallback, imgW, imgH,
+                    false, false);
+        }
         String name = v.name == null ? "" : v.name;
         String logo = art == null ? "" : art.logo;
         if (!logo.isEmpty()) {
@@ -2443,29 +2514,44 @@ public class MainActivity extends TvActivity {
     /**
      * forceRefresh=true 是用户明确刷新（长按接口/分类）：绕过配置缓存
      * 与 jar 缓存真联网拉，并清 sort/list/extend 运行时缓存。
-     * 旧版刷新也走 loadConfig(true)，缓存文件在就永远吃旧配置，
-     * 接口更新了刷多少次都不变（假刷新）。联网失败 ApiConfig 仍
-     * 回退缓存，不会刷一次空屏。普通加载/切换保持缓存优先保速度。
+     * coldRefresh=true 是冷启动后台真刷：同样绕配置缓存联网拉新，
+     * 但不作废在飞的快照解析、不删快照——快照先铺秒开，新配置回来
+     * 再替换；联网失败 ApiConfig 回退旧缓存，快照照常保留不空屏。
+     * 普通加载/切换保持缓存优先保速度。
      */
     private void reloadConfig(boolean forceRefresh) {
+        reloadConfig(forceRefresh, false);
+    }
+
+    private void reloadConfig(boolean forceRefresh, boolean coldRefresh) {
+        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        // 冷启动真刷在飞时，同接口的普通补加载（onResume/同意免责/
+        // 点首页）直接跳过，不许取消真刷换回吃缓存；切到别的接口
+        // 或用户长按真刷新照常接管。
+        if (coldConfigRefreshActive && !coldRefresh && !forceRefresh
+                && apiUrl.equals(coldConfigApiUrl)) return;
+        if (!coldRefresh) coldConfigRefreshActive = false;
         // 旧版 configLoading 时直接 return：加载中切换接口被吞掉，
         // 还把海报清了空屏等；失败时 configLoading 还不复位，后面全吞。
         // 现在每次切换都新开一代，旧回调按代次丢弃，旧请求在 ApiConfig 取消。
         final int gen = ++configGeneration;
-        if (forceRefresh) homeCacheGen++; // 真刷新作废在飞的快照解析
-        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        if (forceRefresh) homeCacheGen++; // 手动真刷新作废在飞的快照解析
         shownApiUrl = apiUrl;
-        if (forceRefresh) {
+        if (forceRefresh || coldRefresh) {
             com.github.tvbox.osc.viewmodel.SourceViewModel.clearRuntimeCache();
+        }
+        if (forceRefresh) {
             homeSnapshots.remove(apiUrl);
             prefetchedPics.clear();
         }
+        final boolean networkRefresh = forceRefresh || coldRefresh;
         // 不是切换目标的加载（刷新/设置回来）不参与回滚
         if (!pendingApiSwitchTo.isEmpty() && !pendingApiSwitchTo.equals(apiUrl)) {
             pendingApiSwitchFrom = "";
             pendingApiSwitchTo = "";
         }
         if (TextUtils.isEmpty(apiUrl)) {
+            coldConfigRefreshActive = false;
             configLoading = false;
             setStatus("还没填接口。按遥控器右键到「设置」，填接口地址后回来。");
             sourceBtn.setText("未加载");
@@ -2478,9 +2564,10 @@ public class MainActivity extends TvActivity {
         configLoading = true;
         setStatus("");
         new Thread(() -> {
-            ApiConfig.get().loadConfig(!forceRefresh, new ApiConfig.LoadConfigCallback() {
+            ApiConfig.get().loadConfig(!networkRefresh, new ApiConfig.LoadConfigCallback() {
                 @Override public void success() {
                     if (gen != configGeneration) return;
+                    if (coldRefresh) coldConfigRefreshActive = false;
                     String spider = ApiConfig.get().getSpider();
                     if (TextUtils.isEmpty(spider)) {
                         main.post(() -> onConfigReady(gen));
@@ -2491,7 +2578,7 @@ public class MainActivity extends TvActivity {
                     SourceBean home = ApiConfig.get().getHomeSourceBean();
                     boolean needsJar = home == null || TextUtils.isEmpty(home.getKey())
                             || needsMainJar(home);
-                    ApiConfig.get().loadJar(!forceRefresh, spider, new ApiConfig.LoadConfigCallback() {
+                    ApiConfig.get().loadJar(!networkRefresh, spider, new ApiConfig.LoadConfigCallback() {
                         @Override public void success() {
                             if (needsJar) main.post(() -> onConfigReady(gen));
                         }
@@ -2505,6 +2592,7 @@ public class MainActivity extends TvActivity {
                 @Override public void error(String msg) {
                     main.post(() -> {
                         if (gen != configGeneration) return;
+                        if (coldRefresh) coldConfigRefreshActive = false;
                         configLoading = false;
                         if ("接口已切换".equals(msg)) return;
                         if (rollbackApiSwitch(apiUrl)) return;

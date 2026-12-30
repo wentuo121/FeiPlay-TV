@@ -20,18 +20,17 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 匿名统计：只报版本号、32/64 位、设备型号、本地随机编号，
- * 不报看什么、账号、接口。设置「关于」页可关（默认开），关了不报；
+ * 匿名统计（内置默认开，关于页不显示开关）：只报版本号、32/64 位、
+ * 设备型号、本地随机编号，不报看什么、账号、接口。
  * 免责声明未同意不报。启动后延后后台报一次，每天最多成功报一次，
  * 失败静默，不影响启动流畅。
  *
- * 开关/编号/上次日期只存本机 SharedPreferences（不进 Hawk 备份/同步）。
+ * 编号/上次日期只存本机 SharedPreferences（不进 Hawk 备份/同步）。
  */
 final class AnonStats {
     private AnonStats() {}
 
     private static final String PREFS = "anon_stats";
-    private static final String KEY_ENABLED = "enabled";
     private static final String KEY_ID = "id";
     private static final String KEY_LAST_DATE = "last_date";
     private static final String PING_URL = "https://stats.wentuo.fun/ping";
@@ -44,20 +43,6 @@ final class AnonStats {
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    static boolean isEnabled(Context ctx) {
-        try {
-            return prefs(ctx).getBoolean(KEY_ENABLED, true);
-        } catch (Throwable e) {
-            return true;
-        }
-    }
-
-    static void setEnabled(Context ctx, boolean on) {
-        try {
-            prefs(ctx).edit().putBoolean(KEY_ENABLED, on).apply();
-        } catch (Throwable ignored) {}
     }
 
     /** 启动后调用：延后在后台报一次。同一进程只排一次。 */
@@ -78,8 +63,6 @@ final class AnonStats {
     private static void ping(Context app) {
         HttpURLConnection conn = null;
         try {
-            // 延后期间用户可能关掉开关：报之前再查一次，关了不报
-            if (!isEnabled(app)) return;
             // 免责声明未同意不报（键与 MainActivity 同：disclaimerAcceptedVersion>=2）
             Integer accepted = Hawk.get("disclaimerAcceptedVersion", 0);
             if (accepted == null || accepted < 2) return;

@@ -10668,98 +10668,101 @@ public class SettingsActivity extends TvActivity {
                 items.add(t.substring(2).trim());
             }
         }
+        // 最初定版票据（照预览-设置-更新新三票据.png 量，1920 图÷1.5）：
+        // 票据 720×427、圆角24，打孔线中心距左247，条目行高73；
+        // 不管条数多少大小样子不变，条多右半内部滚动，1条也占满整票。
         LinearLayout ticket = new LinearLayout(this);
         ticket.setOrientation(LinearLayout.HORIZONTAL);
         ticket.setElevation(0);
         ticket.setStateListAnimator(null);
+        ticket.setMinimumHeight(Ui.dp(this, 427));
         GradientDrawable tbg = new GradientDrawable();
         tbg.setColor(0xFFEEECE6);
-        tbg.setCornerRadius(Ui.dp(this, Ui.cornerDp(19)));
+        tbg.setCornerRadius(Ui.dp(this, 24));
         ticket.setBackground(tbg);
-        ticket.setPadding(Ui.dp(this, 28), Ui.dp(this, 22),
-                Ui.dp(this, 28), Ui.dp(this, 22));
-        // 左票根
+        ticket.setPadding(0, 0, 0, 0);
+        // 左票根：内容左缘距票边43，FeiPlay 顶距票顶约57
         LinearLayout stub = new LinearLayout(this);
         stub.setOrientation(LinearLayout.VERTICAL);
-        stub.setGravity(Gravity.CENTER_VERTICAL);
-        TextView stubName = heroText("FeiPlay", 29, 0xFF1C1D22, true);
-        stubName.setTypeface(android.graphics.Typeface.create(
-                android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD_ITALIC));
+        stub.setGravity(Gravity.TOP);
+        stub.setPadding(Ui.dp(this, 43), Ui.dp(this, 52), 0, 0);
+        TextView stubName = heroText("FeiPlay", 28, 0xFF1C1D22, true);
+        stubName.setSingleLine(true);
+        stubName.setIncludeFontPadding(false);
         stub.addView(stubName);
-        // 定版左票根：v1.6.3 大字一行，下边「当前版本」小字；
-        // 原生版+日期并到小字行，不挤大字行
         String verShort = verTitle.replace(" 原生版", "").trim();
-        TextView stubVer = heroText(verShort, 36, 0xFF1C1D22, true);
+        TextView stubVer = heroText(verShort, 40, 0xFF1C1D22, true);
+        stubVer.setSingleLine(true);
+        stubVer.setIncludeFontPadding(false);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svLp.topMargin = Ui.dp(this, 8); stub.addView(stubVer, svLp);
-        stub.addView(heroText("当前版本 · 原生版"
-                + (date.isEmpty() ? "" : " · " + date), 12, 0xFF8A8171, false));
+        svLp.topMargin = Ui.dp(this, 20); stub.addView(stubVer, svLp);
+        TextView stubCurLabel = heroText("当前版本", 15, 0xFF8A8171, false);
+        stubCurLabel.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams sclLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclLp.topMargin = Ui.dp(this, 14); sclLp.leftMargin = Ui.dp(this, 18);
+        stub.addView(stubCurLabel, sclLp);
         TextView stubCur = heroText("已是最新版", 16, Color.WHITE, true);
-        stubCur.setPadding(Ui.dp(this, 10), Ui.dp(this, 3),
-                Ui.dp(this, 10), Ui.dp(this, 3));
+        stubCur.setGravity(Gravity.CENTER);
+        stubCur.setIncludeFontPadding(false);
         GradientDrawable curBg = new GradientDrawable();
         curBg.setColor(0xFF1C1D22); curBg.setCornerRadius(Ui.dp(this, Ui.cornerDp(999)));
         stubCur.setBackground(curBg);
         LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        curLp.topMargin = Ui.dp(this, 10); stub.addView(stubCur, curLp);
+                Ui.dp(this, 147), Ui.dp(this, 44));
+        curLp.topMargin = Ui.dp(this, 42); stub.addView(stubCur, curLp);
         ticket.addView(stub, new LinearLayout.LayoutParams(
-                Ui.dp(this, 232), ViewGroup.LayoutParams.MATCH_PARENT));
-        // 打孔线
-        TextView holes = heroText("●\n●\n●\n●\n●\n●\n●\n●\n●\n●", 9, 0xFF1C1D22, false);
-        holes.setLineSpacing(0, 2.1f);
-        holes.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams holesLp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 24), ViewGroup.LayoutParams.MATCH_PARENT);
-        holesLp.leftMargin = Ui.dp(this, 14);
-        holesLp.rightMargin = Ui.dp(this, 14);
-        ticket.addView(holes, holesLp);
-        // 右条目
+                Ui.dp(this, 235), ViewGroup.LayoutParams.MATCH_PARENT));
+        // 打孔线：14 个黑圆，圆心距左247、间距30、直径约16
+        TextView holes = heroText("●\n●\n●\n●\n●\n●\n●\n●\n●\n●\n●\n●\n●\n●",
+                13, 0xFF1C1D22, false);
+        holes.setIncludeFontPadding(false);
+        holes.setLineSpacing(Ui.dp(this, 13), 1f);
+        holes.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        holes.setPadding(0, Ui.dp(this, 4), 0, 0);
+        ticket.addView(holes, new LinearLayout.LayoutParams(
+                Ui.dp(this, 24), ViewGroup.LayoutParams.MATCH_PARENT));
+        // 右条目：勾左缘距票边296、字左缘339、右缘距票边51，行高73
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setGravity(Gravity.CENTER_VERTICAL);
-        // 定版右条目是 5 条短句；真实数据 7 条长句，字号行距收
-        // 到整卡一屏装下（旧版 19 号+24 间距，卡高过右栏下边
-        // 被剪、按钮贴底）。黑圆白勾+条间分隔线照定版。
+        list.setPadding(Ui.dp(this, 37), Ui.dp(this, 10), Ui.dp(this, 51), Ui.dp(this, 10));
         for (int i = 0; i < items.size(); i++) {
             if (i > 0) {
                 View div = new View(this);
                 div.setBackgroundColor(0xFFD8D2C4);
                 LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.8f)));
-                divLp.topMargin = Ui.dp(this, 11);
-                divLp.bottomMargin = Ui.dp(this, 11);
-                divLp.leftMargin = Ui.dp(this, 30);
+                divLp.leftMargin = Ui.dp(this, 43);
                 list.addView(div, divLp);
             }
             LinearLayout ir = new LinearLayout(this);
             ir.setOrientation(LinearLayout.HORIZONTAL);
-            TextView check = heroText("✓", 11, Color.WHITE, true);
+            ir.setGravity(Gravity.CENTER_VERTICAL);
+            TextView check = heroText("✓", 12, Color.WHITE, true);
             check.setGravity(Gravity.CENTER);
+            check.setIncludeFontPadding(false);
             GradientDrawable checkBg = new GradientDrawable();
             checkBg.setColor(0xFF1C1D22);
             checkBg.setCornerRadius(Ui.dp(this, Ui.cornerDp(999)));
             check.setBackground(checkBg);
             ir.addView(check, new LinearLayout.LayoutParams(
-                    Ui.dp(this, 20), Ui.dp(this, 20)));
-            TextView it = heroText(items.get(i), 15, 0xFF26272C, true);
-            it.setLineSpacing(0, 1.3f);
+                    Ui.dp(this, 23), Ui.dp(this, 23)));
+            TextView it = heroText(items.get(i), 19, 0xFF26272C, true);
+            it.setIncludeFontPadding(false);
+            it.setLineSpacing(0, 1.25f);
             LinearLayout.LayoutParams itLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            itLp.leftMargin = Ui.dp(this, 10); ir.addView(it, itLp);
+            itLp.leftMargin = Ui.dp(this, 20); ir.addView(it, itLp);
             list.addView(ir, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 73)));
         }
-        // 票据固定原版大小：不管条目多少都不撑高不压扁；
-        // 条目多时右半内部滚动，左票根字不裁。
         ScrollView listScroll = new ScrollView(this);
         listScroll.setFocusable(true);
         listScroll.setVerticalScrollBarEnabled(false);
         listScroll.setSmoothScrollingEnabled(false);
         listScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        listScroll.setFillViewport(true);
+        listScroll.setFillViewport(false);
         listScroll.addView(list, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -10767,7 +10770,7 @@ public class SettingsActivity extends TvActivity {
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         rightRows.add(listScroll);
         paneArea.addView(ticket, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 440)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 427)));
         pvBtnPair("检查更新", () -> checkUpdateFromHere(),
                 "有新版提醒我", () -> checkUpdateFromHere(), "updBtn");
     }
@@ -10924,16 +10927,6 @@ public class SettingsActivity extends TvActivity {
             addRow(new Row("包名", pkg.value, null)
                     .sec("版本信息").icon("包", 0xFF64748B));
         }
-        // 匿名统计开关（默认开）：只报版本号/32·64位/设备型号，
-        // 不报看什么、账号、接口；关了不报。点按/左右键同其他开关行。
-        addRow(new Row("匿名统计", onOff(AnonStats.isEnabled(this)), () -> {
-            boolean now = !AnonStats.isEnabled(this);
-            AnonStats.setEnabled(this, now);
-            rebuildKeepFocus("关于 FeiPlay");
-            setStatus(now ? "匿名统计已开：只报版本号、32/64 位和设备型号"
-                    : "匿名统计已关：不再上报");
-        }).sec("版本信息").icon("匿", 0xFF64748B)
-                .subtitle("只报版本号、32/64 位和设备型号，不报看什么、账号和接口"));
         String[][] links = {
                 {"项目主页", "wentuo121/FeiPlay-TV · 源码、下载与更新日志", "码", "0xFF6366F1"},
                 {"上游项目", "ingriddaleusag-dotcom/Koreplay", "上", "0xFF14B8A6"},

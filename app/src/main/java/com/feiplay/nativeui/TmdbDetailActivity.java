@@ -147,7 +147,7 @@ public class TmdbDetailActivity extends TvActivity {
     private boolean noticeRetry = false;
     private JSONArray ratings = null;
     // 样式二专属数据
-    private String country = "", certification = "", studioName = "", studioLogo = "";
+    private String country = "", studioName = "", studioLogo = "";
     private int studioId = 0, heroIndex = 0, galleryTab = 0;
     private final List<String> heroSlides = new ArrayList<>();
     private final List<String> galleryBackdrops = new ArrayList<>();
@@ -191,7 +191,7 @@ public class TmdbDetailActivity extends TvActivity {
     // 样式二 hero 常驻视图：数据分批回来只原地更新，绝不整树重绑毁焦点/闪帧
     private FrameLayout hero2Root;
     private ImageView hero2LogoIv;
-    private TextView hero2TitleTv, hero2MetaTv, hero2CertTv, hero2RtTv, hero2OverviewTv;
+    private TextView hero2TitleTv, hero2MetaTv, hero2RtTv, hero2OverviewTv;
     private LinearLayout hero2RatingsBox, hero2Dots;
     private Button hero2PlayBtn, hero2CycleBtn, hero2EditBtn;
     private String hero2LogoUrl = null;
@@ -404,7 +404,9 @@ public class TmdbDetailActivity extends TvActivity {
         backBtn.setContentDescription("返回");
         backBtn.setOnClickListener(v -> finish());
         int navBtn = style2 ? 40 : 38;
-        top.addView(backBtn, new LinearLayout.LayoutParams(
+        // 返回键不进顶栏排版，直接钉屏幕左上角（真机曾被顶到中间）；
+        // 顶栏留同宽空位，剧名位置不变。
+        top.addView(new View(this), new LinearLayout.LayoutParams(
                 Ui.dp(this, navBtn), Ui.dp(this, navBtn)));
         // 顶栏不拿入口种子名（可能是站源工具条目名如「摸鱼弹幕搜索」），
         // 只显详情真实片名；首屏隐藏，滚动后才淡入
@@ -439,8 +441,17 @@ public class TmdbDetailActivity extends TvActivity {
         // 遮画面；工具名在数据入口清（onCreate/parseDetail），不靠遮。
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        topLp.gravity = Gravity.TOP;
+        topLp.gravity = Gravity.TOP | Gravity.START;
+        topLp.topMargin = 0;
+        topLp.leftMargin = 0;
         root.addView(top, topLp);
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, navBtn), Ui.dp(this, navBtn));
+        backLp.gravity = Gravity.TOP | Gravity.START;
+        backLp.leftMargin = Ui.dp(this, style2 ? GUTTER : GUTTER - 12);
+        backLp.topMargin = Ui.dp(this, style2 ? 9 : 12);
+        root.addView(backBtn, backLp);
+        backBtn.bringToFront();
         // 右上摸鱼标全局删（Koh 2026-12-27 真机）：
         // 本仓顶栏只建返回/剧名/logo，鱼标来路不在本仓；绘制前强制
         // 顶栏只许这三件，多出的孩子画出来之前摘掉，不闪现。
@@ -757,7 +768,6 @@ public class TmdbDetailActivity extends TvActivity {
                 cc = pcs.optJSONObject(0).optString("iso_3166_1", "");
         }
         country = countryName(cc);
-        certification = certificationText(d);
         JSONObject studio = null;
         JSONArray networks = d.optJSONArray("networks");
         if (networks != null && networks.length() > 0) studio = networks.optJSONObject(0);
@@ -995,43 +1005,6 @@ public class TmdbDetailActivity extends TvActivity {
         }
     }
 
-    /** 分级照 A certificationText：电影 US release_dates，剧集 US/GB content_ratings。 */
-    private String certificationText(JSONObject d) {
-        if (isMovie) {
-            JSONObject rd = d.optJSONObject("release_dates");
-            JSONArray regions = rd == null ? null : rd.optJSONArray("results");
-            if (regions == null) return "";
-            for (int i = 0; i < regions.length(); i++) {
-                JSONObject region = regions.optJSONObject(i);
-                if (region == null || !"US".equals(region.optString("iso_3166_1")))
-                    continue;
-                JSONArray dates = region.optJSONArray("release_dates");
-                if (dates == null) continue;
-                for (int j = 0; j < dates.length(); j++) {
-                    JSONObject o = dates.optJSONObject(j);
-                    String v = o == null ? "" : o.optString("certification", "").trim();
-                    if (!v.isEmpty()) return v;
-                }
-            }
-            return "";
-        }
-        JSONObject cr = d.optJSONObject("content_ratings");
-        JSONArray results = cr == null ? null : cr.optJSONArray("results");
-        if (results == null) return "";
-        for (String countryCode : new String[]{"US", "GB"})
-            for (int i = 0; i < results.length(); i++) {
-                JSONObject o = results.optJSONObject(i);
-                if (o != null && countryCode.equals(o.optString("iso_3166_1"))
-                        && !o.optString("rating", "").trim().isEmpty())
-                    return o.optString("rating").trim();
-            }
-        for (int i = 0; i < results.length(); i++) {
-            JSONObject o = results.optJSONObject(i);
-            if (o != null && !o.optString("rating", "").trim().isEmpty())
-                return o.optString("rating").trim();
-        }
-        return "";
-    }
 
     /** Logo 锁定照 A：键 tmdbTitleLogoLocks，JSON map movie/id|tv/id。 */
     private String readLockedLogo() {
@@ -2067,17 +2040,9 @@ public class TmdbDetailActivity extends TvActivity {
         meta.setOrientation(LinearLayout.HORIZONTAL);
         meta.setGravity(Gravity.CENTER_VERTICAL);
         hero2MetaTv = oneLine("", 11.5f, Color.argb(222, 255, 255, 255), false);
-        meta.addView(hero2MetaTv, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hero2CertTv = oneLine("", 11.5f, Color.argb(222, 255, 255, 255), false);
-        hero2CertTv.setBackground(roundBg(Color.TRANSPARENT,
-                Color.argb(51, 255, 255, 255), 4));
-        hero2CertTv.setPadding(Ui.dp(this, 5), 0, Ui.dp(this, 5), 0);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+        meta.addView(hero2MetaTv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = Ui.dp(this, 6);
-        meta.addView(hero2CertTv, clp);
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 Ui.dp(this, infoWidth), Ui.dp(this, 20));
         metaLp.topMargin = Ui.dp(this, 10);
@@ -2256,8 +2221,6 @@ public class TmdbDetailActivity extends TvActivity {
         if (!country.isEmpty()) metaParts.add(country);
         for (int i = 0; i < genres.size() && i < 2; i++) metaParts.add(genres.get(i));
         hero2MetaTv.setText(String.join("　•　", metaParts));
-        hero2CertTv.setText(certification);
-        hero2CertTv.setVisibility(certification.isEmpty() ? View.GONE : View.VISIBLE);
         int runtime = isMovie ? runtimeMin : epRuntimeMin;
         String runtimeText;
         if (isMovie) {
