@@ -113,8 +113,15 @@ final class Prefs {
     /** A 主题键 themeConfig(JSON: fluentTheme/homeLayout/fontScale/corner…) 与原生 native_theme(int) 双向互认；
      *  A 弹幕 danmu_stroke 是 int 宽度（默认3），原生旧版误存 bool，这里迁回 int。 */
     static final String[] FLUENT_THEMES = {"DEEP_SEA", "GRAPHITE", "INK_GREEN", "WINE"};
-    static final String[] HOME_LAYOUTS = {"POSTER_WALL", "QIYIGUO_BANNER", "TENCENT_HOME", "EMBY_CINEMA"};
-    static final String[] HOME_LAYOUT_NAMES = {"现行海报墙", "奇异果大横幅", "腾讯风格", "Emby影院"};
+    static final String[] HOME_LAYOUTS = {"POSTER_WALL", "QIYIGUO_BANNER", "TENCENT_HOME", "EMBY_CINEMA", "BENTO_GRID", "FILM_INERTIA"};
+    static final String[] HOME_LAYOUT_NAMES = {"现行海报墙", "奇异果大横幅", "腾讯风格", "Emby影院", "便当网格", "胶片惯性"};
+    // 详情三档：0经典 1剧场 2便当；旧键 detail_layout_cinema 仍互认（退回不丢）
+    static final String[] DETAIL_LAYOUT_NAMES = {"经典版", "剧场版", "便当版"};
+    static int detailLayoutMode() {
+        int m = integer("detail_layout_mode", -1);
+        if (m >= 0 && m <= 2) return m;
+        return bool("detail_layout_cinema", true) ? 1 : 0;
+    }
     static final String[] FONT_SCALES = {"SMALL", "NORMAL", "LARGE", "XLARGE"};
     static final String[] FONT_SCALE_NAMES = {"小", "标准", "大", "特大"};
     static final String[] CORNERS = {"SQUARE", "STANDARD", "ROUND"};

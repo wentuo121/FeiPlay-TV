@@ -36,6 +36,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import okhttp3.OkHttpClient;
+import okhttp3.Request;
 
 import xyz.doikki.videoplayer.player.PlaybackEventLog;
 
@@ -96,8 +97,22 @@ public final class ExoMediaSourceHelper {
         return sInstance;
     }
 
+    // Local resolvers may still be waiting for upstream headers at the default read timeout.
+    // Kore widens local-proxy reads to 25s; only widen here, never shorten a wider client.
+    private static okhttp3.Interceptor localProxyReadTimeoutInterceptor() {
+        return chain -> {
+            Request request = chain.request();
+            if (OkHttpDataSource.isLocalProxy(request) && chain.readTimeoutMillis() < 25_000) {
+                return chain.withReadTimeout(25, java.util.concurrent.TimeUnit.SECONDS).proceed(request);
+            }
+            return chain.proceed(request);
+        };
+    }
+
     public synchronized void setOkClient(OkHttpClient client) {
-        mClient = client;
+        // The injected client (20s reads) is the one playback actually uses, so wrap it too.
+        mClient = client == null ? null
+                : client.newBuilder().addInterceptor(localProxyReadTimeoutInterceptor()).build();
     }
 
     public MediaSource getMediaSource(String uri) {
@@ -447,6 +462,7 @@ public final class ExoMediaSourceHelper {
             dispatcher.setMaxRequests(64);
             dispatcher.setMaxRequestsPerHost(16);
             mClient = new OkHttpClient.Builder()
+                    .addInterceptor(localProxyReadTimeoutInterceptor())
                     .dispatcher(dispatcher)
                     .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                     .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)

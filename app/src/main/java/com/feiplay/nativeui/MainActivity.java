@@ -213,6 +213,8 @@ public class MainActivity extends TvActivity {
     private ImageView bannerImg;
     private ImageView bannerPosterFit;
     private View bannerDim;
+    private View filmWarm;      // 胶片档暖色压暗层（预渲染渐变，只切显隐）
+    private View filmStripBar;  // 胶片档齿孔条（静态绘制，横幅与卡行之间）
     private ImageView bannerLogo;
     private TextView bannerEyebrow;
     private View bannerEyebrowBar;
@@ -241,6 +243,7 @@ public class MainActivity extends TvActivity {
             new java.util.HashSet<>();
     private boolean bannerPicLandscape = false;
     private int heroIndex = 0;
+    private int filmLastFocusPos = -1; // 胶片档惯性方向：跟上次焦点比
     private int categoryReturnPos = -1; // 分类行↓离开时记下，横幅/海报↑回原分类
     private int bannerReturnPosterPos = 0; // 海报↑进横幅记列，横幅↓回原海报
     private boolean resumed = false;
@@ -948,11 +951,12 @@ public class MainActivity extends TvActivity {
     // 左下眉标+标题 logo 艺术字（无 logo 衬线大字）+评分/元信息+简介，
     // 素材走 HeroArt TMDB 刮削（无字横图/logo/评分/年份/类型/时长）。
     private static int columnsForLayout(int layout) {
-        return layout == Ui.HOME_TENCENT || layout == Ui.HOME_EMBY ? 5 : 6;
+        return layout == Ui.HOME_POSTER_WALL || layout == 1 ? 6 : 5;
     }
 
     private boolean wideCards() {
-        return homeLayout == Ui.HOME_TENCENT || homeLayout == Ui.HOME_EMBY;
+        return homeLayout == Ui.HOME_TENCENT || homeLayout == Ui.HOME_EMBY
+                || homeLayout == Ui.HOME_BENTO || homeLayout == Ui.HOME_FILM;
     }
 
     /** 星河共影/设置中心类站源（照 A utilitySource）：不要横幅、不用刮削，原版海报墙。 */
@@ -1006,7 +1010,8 @@ public class MainActivity extends TvActivity {
     /** 右侧卡条目下标（照 A：池后取，条目少时从第 2 条取）。 */
     private int[] sideIndices() {
         java.util.List<Integer> hero = heroIndices();
-        if (homeLayout == Ui.HOME_TENCENT || hero.size() <= 1) return new int[0];
+        if (homeLayout == Ui.HOME_TENCENT || homeLayout == Ui.HOME_FILM
+                || hero.size() <= 1) return new int[0];
         int want = homeLayout == Ui.HOME_EMBY ? 3 : 2;
         int start = hero.size() >= 7 ? heroPoolSize() : 1;
         int n = Math.min(want, hero.size() - start);
@@ -1043,6 +1048,10 @@ public class MainActivity extends TvActivity {
             return Math.max(200, Math.min(280, Math.round(container * 0.56f)));
         if (homeLayout == Ui.HOME_EMBY)
             return Math.max(210, Math.min(300, Math.round(container * 0.58f)));
+        if (homeLayout == Ui.HOME_BENTO) // 便当大卡照预览占上半屏
+            return Math.max(260, Math.min(330, Math.round(container * 0.60f)));
+        if (homeLayout == Ui.HOME_FILM) // 胶片大图占上半，下方整行胶片卡要全露
+            return Math.max(250, Math.min(275, Math.round(container * 0.47f)));
         return Math.max(180, Math.min(260, Math.round(container * 0.52f)));
     }
 
@@ -1096,6 +1105,14 @@ public class MainActivity extends TvActivity {
         gradV.setBackground(grad(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 0x000B0E13, 0x000B0E13, 0x990B0E13));
         bannerView.addView(gradV, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 胶片暖色层：左暖黑右透的预渲染渐变，胶片档才显，不实时算色
+        filmWarm = new View(this);
+        filmWarm.setBackground(grad(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                0xE61C0E04, 0x731C0E04, 0x001C0E04));
+        filmWarm.setVisibility(View.GONE);
+        bannerView.addView(filmWarm, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // 无横图时右侧完整竖海报：高=横幅-36dp，宽按 2:3，右距 36dp，圆角 12
         bannerPosterFit = new ImageView(this);
@@ -1223,6 +1240,29 @@ public class MainActivity extends TvActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, bannerHeightDp()));
         rowLp.topMargin = Ui.dp(this, 10);
         bannerOverlay.addView(bannerRow, rowLp);
+
+        // 胶片齿孔条：奶油色圆角齿孔一排，静态绘制一次，胶片档才显
+        filmStripBar = new View(this) {
+            private final android.graphics.Paint toothPaint =
+                    new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                toothPaint.setColor(0xFFF3E5C3);
+                float tw = Ui.dp(MainActivity.this, 26);
+                float th = Ui.dp(MainActivity.this, 13);
+                float step = Ui.dp(MainActivity.this, 58);
+                float r = Ui.dp(MainActivity.this, 4);
+                float top = (getHeight() - th) / 2f;
+                for (float x = Ui.dp(MainActivity.this, 4);
+                        x + tw <= getWidth(); x += step) {
+                    cv.drawRoundRect(x, top, x + tw, top + th, r, r, toothPaint);
+                }
+            }
+        };
+        filmStripBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 24));
+        stripLp.topMargin = Ui.dp(this, 8);
+        bannerOverlay.addView(filmStripBar, stripLp);
 
         sectionTitle = Ui.text(this, "热播推荐", 17, Ui.TEXT);
         sectionTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -1447,7 +1487,8 @@ public class MainActivity extends TvActivity {
     /** 覆盖层高 = 10 + 横幅高 + 14 + 分区标题行高；海报墙 paddingTop 同步让位。 */
     private int bannerOverlayHeightPx() {
         if (!bannerVisible()) return 0;
-        return Ui.dp(this, 10 + bannerHeightDp() + 14 + 26);
+        int strip = homeLayout == Ui.HOME_FILM ? 8 + 24 : 0;
+        return Ui.dp(this, 10 + bannerHeightDp() + strip + 14 + 26);
     }
 
     private void syncBannerPadding() {
@@ -1559,7 +1600,7 @@ public class MainActivity extends TvActivity {
         LinearLayout.LayoutParams blp =
                 (LinearLayout.LayoutParams) bannerView.getLayoutParams();
         blp.weight = homeLayout == Ui.HOME_TENCENT ? 1f
-                : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
+                : homeLayout == Ui.HOME_BENTO ? 1.45f : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
         bannerView.setLayoutParams(blp);
         int fitH = bannerHeightDp() - 36;
         FrameLayout.LayoutParams fitLp =
@@ -1574,14 +1615,26 @@ public class MainActivity extends TvActivity {
         FrameLayout.LayoutParams textsLp =
                 (FrameLayout.LayoutParams) bannerTexts.getLayoutParams();
         textsLp.width = Ui.dp(this, bannerW
-                * (homeLayout == Ui.HOME_TENCENT ? 0.52f : 0.60f));
+                * (homeLayout == Ui.HOME_TENCENT ? 0.52f
+                : homeLayout == Ui.HOME_FILM ? 0.46f : 0.60f));
         bannerTexts.setLayoutParams(textsLp);
         // 眉标按档位
         // 眉标颜色口径统一跟焦点框（粉框=粉/白框=白），不按档位绿/橙/粉各一份
+        boolean film = homeLayout == Ui.HOME_FILM;
         bannerEyebrow.setText(homeLayout == Ui.HOME_EMBY
-                ? "EMBY · 今日放映" : "今日推荐");
-        bannerEyebrow.setTextColor(Ui.focusColor());
-        bannerEyebrowBar.setBackgroundColor(Ui.focusColor());
+                ? "EMBY · 今日放映" : homeLayout == Ui.HOME_BENTO ? "热播"
+                : film ? "今晚 · 胶片放映" : "今日推荐");
+        int eyebrowColor = film ? 0xFFFF9F43 : Ui.focusColor();
+        bannerEyebrow.setTextColor(eyebrowColor);
+        bannerEyebrowBar.setBackgroundColor(eyebrowColor);
+        if (filmWarm != null)
+            filmWarm.setVisibility(film ? View.VISIBLE : View.GONE);
+        if (filmStripBar != null)
+            filmStripBar.setVisibility(film ? View.VISIBLE : View.GONE);
+        if (bannerOverlay != null)
+            bannerOverlay.setBackgroundColor(film ? 0xFF140B05 : Ui.BG);
+        bannerTexts.setPadding(Ui.dp(this, 36), 0, Ui.dp(this, 24),
+                Ui.dp(this, film ? 42 : 26));
         if (sectionTitle != null) {
             sectionTitle.setVisibility(View.VISIBLE);
             String t = categoryIndex >= 0 && categoryIndex < categories.size()
@@ -1673,7 +1726,7 @@ public class MainActivity extends TvActivity {
     private int bwPrefetch() {
         float contentW = 1280f - Ui.EDGE_DP * 2;
         float weight = homeLayout == Ui.HOME_TENCENT ? 1f
-                : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
+                : homeLayout == Ui.HOME_BENTO ? 1.45f : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
         float bannerWDp = homeLayout == Ui.HOME_TENCENT
                 || sideIndices().length == 0
                 ? contentW : (contentW - 16f) * weight / (weight + 1f);
@@ -1684,6 +1737,13 @@ public class MainActivity extends TvActivity {
         return Math.min(1600, Ui.dp(this, bannerHeightDp()));
     }
 
+    /** 横幅标题字号：胶片档照预览放大一档，长标题仍收着不溢出。 */
+    private float filmTitleSize(String name) {
+        if (homeLayout == Ui.HOME_FILM)
+            return name.length() > 22 ? 30 : name.length() > 13 ? 38 : 46;
+        return name.length() > 22 ? 27 : name.length() > 13 ? 32 : 39;
+    }
+
     private void fillBanner(Movie.Video v, HeroArt art) {
         String name = v.name == null ? "" : v.name;
         String backdrop = art != null && !art.backdrop.isEmpty() ? art.backdrop
@@ -1692,7 +1752,7 @@ public class MainActivity extends TvActivity {
         int densityPx = Math.max(1, Ui.dp(this, 1));
         float contentW = 1280f - Ui.EDGE_DP * 2;
         float weight = homeLayout == Ui.HOME_TENCENT ? 1f
-                : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
+                : homeLayout == Ui.HOME_BENTO ? 1.45f : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
         float bannerWDp = homeLayout == Ui.HOME_TENCENT || sideIndices().length == 0
                 ? contentW : (contentW - 16f) * weight / (weight + 1f);
         int bw = Math.min(1600, Ui.dp(this, bannerWDp));
@@ -1786,8 +1846,7 @@ public class MainActivity extends TvActivity {
             // 先藏旧 logo 只显标题字，logo 出图再换（同高槽位）
             bannerLogo.setVisibility(View.GONE);
             bannerTitle.setText(name);
-            bannerTitle.setTextSize(Ui.sp(this, name.length() > 22 ? 27
-                    : name.length() > 13 ? 32 : 39));
+            bannerTitle.setTextSize(Ui.sp(this, filmTitleSize(name)));
             bannerTitle.setVisibility(View.VISIBLE);
             loadLogoOrTitle(bannerLogo, bannerTitle, logo, 720, 200);
         } else {
@@ -1796,13 +1855,13 @@ public class MainActivity extends TvActivity {
             bannerLogo.setVisibility(View.GONE);
             bannerTitle.setVisibility(View.VISIBLE);
             bannerTitle.setText(name);
-            float size = name.length() > 22 ? 27 : name.length() > 13 ? 32 : 39;
-            bannerTitle.setTextSize(Ui.sp(this, size));
+            bannerTitle.setTextSize(Ui.sp(this, filmTitleSize(name)));
             bannerTitle.setLineSpacing(0, 1.18f);
         }
         String rating = art != null && !art.rating.isEmpty() ? "★ " + art.rating
                 : stripHtml(v.note);
-        bannerRating.setTextColor(Ui.focusColor());
+        bannerRating.setTextColor(homeLayout == Ui.HOME_FILM
+                ? 0xFFFF9F43 : Ui.focusColor());
         bannerRating.setText(rating);
         bannerRating.setVisibility(rating.isEmpty() ? View.GONE : View.VISIBLE);
         String meta = joinMeta(
@@ -1831,7 +1890,7 @@ public class MainActivity extends TvActivity {
         int sideCount = Math.max(1, sideIndices().length);
         int cardH = (bannerHeightDp() - 16 * (sideCount - 1)) / sideCount;
         float contentW = 1280f - Ui.EDGE_DP * 2;
-        float weight = homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
+        float weight = homeLayout == Ui.HOME_BENTO ? 1.45f : homeLayout == Ui.HOME_EMBY ? 1.85f : 1.9f;
         float cardWDp = (contentW - 16f) / (weight + 1f);
         int imgW = Math.min(1280, Ui.dp(this, cardWDp));
         int imgH = Math.min(1280, Ui.dp(this, cardH));
@@ -4492,9 +4551,10 @@ public class MainActivity extends TvActivity {
         List<Movie.Video> snapshotItems() { return new ArrayList<>(items); }
 
         class Holder extends RecyclerView.ViewHolder {
-            ImageView img; TextView title; TextView note;
-            Holder(View root, ImageView i, TextView t, TextView n) {
-                super(root); img = i; title = t; note = n;
+            ImageView img; TextView title; TextView note; View shine;
+            android.graphics.drawable.Drawable filmBg;
+            Holder(View root, ImageView i, TextView t, TextView n, View sh) {
+                super(root); img = i; title = t; note = n; shine = sh;
             }
         }
 
@@ -4526,6 +4586,18 @@ public class MainActivity extends TvActivity {
             ring.setDuplicateParentStateEnabled(true);
             frame.addView(ring, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, posterHeight()));
+            // 胶片档焦点扫光带：斜向半透明白带，平时藏着，焦点到才扫一次
+            View shine = new View(MainActivity.this);
+            shine.setBackground(grad(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    0x00FFFFFF, 0x40FFFFFF, 0x00FFFFFF));
+            shine.setRotation(12f);
+            shine.setVisibility(View.GONE);
+            FrameLayout.LayoutParams shineLp = new FrameLayout.LayoutParams(
+                    Ui.dp(MainActivity.this, 90),
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            shineLp.gravity = Gravity.START;
+            frame.addView(shine, shineLp);
             card.addView(frame);
             TextView title = Ui.text(MainActivity.this, "", 14, Ui.TEXT);
             title.setSingleLine(true);
@@ -4535,7 +4607,7 @@ public class MainActivity extends TvActivity {
             note.setSingleLine(true);
             note.setEllipsize(TextUtils.TruncateAt.END);
             card.addView(note);
-            return new Holder(card, img, title, note);
+            return new Holder(card, img, title, note, shine);
         }
 
         @Override public void onBindViewHolder(@NonNull Holder h, int pos) {
@@ -4550,6 +4622,7 @@ public class MainActivity extends TvActivity {
             }
             h.title.setText(v.name == null ? "" : v.name);
             h.note.setText(stripHtml(v.note)); // 备注剥 HTML 标签不显源码
+            applyFilmCardStyle(h);
             // 同图重绑跳过加载（Ui.loadPoster 内含 picModel 防盗链头处理）
             Ui.loadPoster(MainActivity.this, h.img, v.pic, posterWidth(), posterHeight());
             // 单击直达详情；长按封面拿片名进搜索搜各站源（照现版长按快搜）。
@@ -4586,12 +4659,115 @@ public class MainActivity extends TvActivity {
                 return true;
             });
             h.itemView.setOnFocusChangeListener((view, focused) -> {
-                if (focused) {
-                    int p = h.getBindingAdapterPosition();
-                    if (p >= 0) lastPosterPos = p;
-                }
+                int p = h.getBindingAdapterPosition();
+                if (focused && p >= 0) lastPosterPos = p;
+                filmFocusAnim(h, p, focused);
             });
         }
+        /** 胶片档卡面：黑胶片底+上下齿孔、奶油标题、橙备注；切回别的档全复位。
+         *  齿孔是静态绘制的背景图，不逐帧算；焦点框仍只圈图片。 */
+        private void applyFilmCardStyle(Holder h) {
+            boolean film = homeLayout == Ui.HOME_FILM;
+            View card = h.itemView;
+            if (film) {
+                if (h.filmBg == null) h.filmBg = filmCardBg();
+                card.setBackground(h.filmBg);
+                card.setPadding(Ui.dp(MainActivity.this, 7),
+                        Ui.dp(MainActivity.this, 18),
+                        Ui.dp(MainActivity.this, 7),
+                        Ui.dp(MainActivity.this, 17));
+                h.title.setTextColor(0xFFF7EBD2);
+                h.title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                h.note.setTextColor(0xFFFFB066);
+            } else {
+                card.setBackground(null);
+                card.setPadding(0, 0, 0, 0);
+                h.title.setTextColor(Ui.TEXT);
+                h.title.setTypeface(android.graphics.Typeface.DEFAULT);
+                h.note.setTextColor(Ui.MUTED);
+                card.animate().cancel();
+                card.setScaleX(1f); card.setScaleY(1f);
+                card.setTranslationX(0f);
+                h.shine.animate().cancel();
+                h.shine.setVisibility(View.GONE);
+            }
+        }
+
+        private android.graphics.drawable.Drawable filmCardBg() {
+            return new android.graphics.drawable.Drawable() {
+                private final android.graphics.Paint paint =
+                        new android.graphics.Paint(
+                                android.graphics.Paint.ANTI_ALIAS_FLAG);
+                @Override public void draw(@NonNull android.graphics.Canvas cv) {
+                    android.graphics.Rect b = getBounds();
+                    paint.setColor(0xFF0D0805);
+                    float r = Ui.dp(MainActivity.this, 10);
+                    cv.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, paint);
+                    paint.setColor(0xFFF3E5C3);
+                    float tw = Ui.dp(MainActivity.this, 20);
+                    float th = Ui.dp(MainActivity.this, 9);
+                    float step = Ui.dp(MainActivity.this, 44);
+                    float tr = Ui.dp(MainActivity.this, 3);
+                    for (float x = b.left + Ui.dp(MainActivity.this, 8);
+                            x + tw <= b.right - Ui.dp(MainActivity.this, 4);
+                            x += step) {
+                        cv.drawRoundRect(x, b.top + Ui.dp(MainActivity.this, 4),
+                                x + tw, b.top + Ui.dp(MainActivity.this, 4) + th,
+                                tr, tr, paint);
+                        cv.drawRoundRect(x, b.bottom - Ui.dp(MainActivity.this, 13),
+                                x + tw, b.bottom - Ui.dp(MainActivity.this, 4),
+                                tr, tr, paint);
+                    }
+                }
+                @Override public void setAlpha(int a) { paint.setAlpha(a); }
+                @Override public void setColorFilter(
+                        android.graphics.ColorFilter f) { paint.setColorFilter(f); }
+                @Override public int getOpacity() {
+                    return android.graphics.PixelFormat.TRANSLUCENT;
+                }
+            };
+        }
+
+        /** 胶片档焦点动效：放大+扫光+来向惯性回弹，只动缩放/位移/透明度；
+         *  32 位轻量档全关。连按时新动画顶掉旧的，不堆积。 */
+        private void filmFocusAnim(Holder h, int pos, boolean focused) {
+            if (homeLayout != Ui.HOME_FILM || Ui.lite32()) return;
+            View card = h.itemView;
+            card.animate().cancel();
+            h.shine.animate().cancel();
+            if (!focused) {
+                card.animate().scaleX(1f).scaleY(1f).translationX(0f)
+                        .setDuration(140).start();
+                h.shine.setVisibility(View.GONE);
+                return;
+            }
+            int dir = pos > filmLastFocusPos ? 1 : pos < filmLastFocusPos ? -1 : 0;
+            if (pos >= 0) filmLastFocusPos = pos;
+            card.setTranslationX(Ui.dp(MainActivity.this, -9f * dir));
+            card.animate().scaleX(1.035f).scaleY(1.035f).translationX(0f)
+                    .setDuration(260)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
+                    .start();
+            h.shine.setVisibility(View.VISIBLE);
+            h.shine.setTranslationX(-Ui.dp(MainActivity.this, 110));
+            h.shine.animate()
+                    .translationX(posterWidth() + Ui.dp(MainActivity.this, 40))
+                    .setDuration(430)
+                    .setInterpolator(new android.view.animation.PathInterpolator(
+                            0.16f, 1f, 0.3f, 1f))
+                    .withEndAction(() -> h.shine.setVisibility(View.GONE))
+                    .start();
+        }
+
+        @Override public void onViewRecycled(@NonNull Holder h) {
+            h.itemView.animate().cancel();
+            h.itemView.setScaleX(1f); h.itemView.setScaleY(1f);
+            h.itemView.setTranslationX(0f);
+            h.shine.animate().cancel();
+            h.shine.setVisibility(View.GONE);
+            super.onViewRecycled(h);
+        }
+
         @Override public int getItemCount() { return items.size(); }
     }
 }

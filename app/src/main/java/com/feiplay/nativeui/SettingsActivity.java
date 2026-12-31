@@ -591,7 +591,7 @@ public class SettingsActivity extends TvActivity {
             leftStatusTvs.get(5).setText(
                     Prefs.bool(HawkConfig.DANMU_OPEN, true) ? "已开启" : "已关闭");
             leftStatusTvs.get(6).setText(
-                    Prefs.bool("detail_layout_cinema", true) ? "剧场版" : "经典版");
+                    Prefs.DETAIL_LAYOUT_NAMES[Prefs.detailLayoutMode()]);
             leftStatusTvs.get(7).setText(
                     Prefs.bool("recommendCalendarEnabled", false) ? "已开启" : "已关闭");
             JSONObject tk = traktTokens();
@@ -2397,7 +2397,7 @@ public class SettingsActivity extends TvActivity {
     }
     private void pvActionGrid(String gid, String[] titles, String[] subs,
                               String[] glyphs, Runnable[] actions) {
-        for (int start = 0; start < 4; start += 2) {
+        for (int start = 0; start < titles.length; start += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = start; i < start + 2; i++) {
@@ -2750,15 +2750,15 @@ public class SettingsActivity extends TvActivity {
                 pvNote("关了就一直关，点开才开");
                 break; }
             case "主题与外观": {
-                boolean cinema = Prefs.bool("detail_layout_cinema", true);
+                int detailMode = Prefs.detailLayoutMode();
                 Row styleRow = takeRow(rows, "详情样式");
                 LinearLayout pair = new LinearLayout(this);
                 pair.setOrientation(LinearLayout.HORIZONTAL);
-                String[] names = {"剧场版", "经典版"};
-                String[] subs = {"大窗 + 选集剧照卡", "原来的详情样子"};
-                for (int i = 0; i < 2; i++) {
+                String[] names = {"剧场版", "经典版", "便当版"};
+                String[] subs = {"大窗 + 选集剧照卡", "原来的详情样子", "玻璃大卡 + 三小格"};
+                for (int i = 0; i < 3; i++) {
                     final int idx = i;
-                    boolean curStyle = (i == 0) == cinema;
+                    boolean curStyle = detailMode == (i == 0 ? 1 : i == 1 ? 0 : 2);
                     LinearLayout tile = new LinearLayout(this);
                     tile.setOrientation(LinearLayout.VERTICAL);
                     tile.setFocusable(true); tile.setElevation(0);
@@ -2778,11 +2778,11 @@ public class SettingsActivity extends TvActivity {
                     tile.setPadding(Ui.dp(this, 20), Ui.dp(this, 18),
                             Ui.dp(this, 20), Ui.dp(this, 16));
                     RowTag tag = new RowTag(null);
-                    tag.kind = "h:detailStyle:2:" + i; tile.setTag(tag);
+                    tag.kind = "h:detailStyle:3:" + i; tile.setTag(tag);
                     // 卡里画各自真实详情布局的缩小样（Koh 10:07：不要同款假图）：
                     // 剧场版=页签整行在上、上左大窗右标题简介操作行、下整块选集剧照卡；
                     // 经典版=左栏上小窗下海报片名、右栏页签信息卡选集网格。
-                    tile.addView(detailMock(i == 0), new LinearLayout.LayoutParams(
+                    tile.addView(detailMock(i != 1), new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 158)));
                     tile.addView(flexSpacer()); // 脚字贴卡底，两卡底边齐
                     LinearLayout foot = new LinearLayout(this);
@@ -8821,21 +8821,17 @@ public class SettingsActivity extends TvActivity {
                     setStatus("画面比例下次起播生效。");
                 }));
         addPlaySwitch(rows, "与其他应用互斥", "mobile_audio_focus", true);
-        int controlStyle = Prefs.integer("mobile_player_style", 0);
-        rows.add(new Row("播放器界面", (controlStyle == 1 ? "影院" : "经典") + " ›", () ->
-                showChoice("播放器界面", new String[]{"经典", "影院"},
-                        controlStyle == 1 ? 1 : 0, pick -> {
+        int controlStyle = Math.max(0, Math.min(2, Prefs.integer("mobile_player_style", 0)));
+        String[] playerNames = {"经典", "影院", "流光"};
+        rows.add(new Row("播放器界面", playerNames[controlStyle] + " ›", () ->
+                showChoice("播放器界面", playerNames,
+                        controlStyle, pick -> {
                             Hawk.put("mobile_player_style", pick);
                             backToRightList();
-                            setStatus(pick == 0
-                                    ? "经典：原有的控件布局，下次打开播放器生效。"
-                                    : "影院：无底框悬浮胶囊 + 全宽进度条，下次打开播放器生效。");
-                        })).choices(new String[]{"经典", "影院"}, controlStyle == 1 ? 1 : 0, pick -> {
+                            setStatus("播放器界面：" + playerNames[pick] + "，下次打开播放器生效。");
+                        })).choices(playerNames, controlStyle, pick -> {
                             Hawk.put("mobile_player_style", pick);
-                            
-                            setStatus(pick == 0
-                                    ? "经典：原有的控件布局，下次打开播放器生效。"
-                                    : "影院：无底框悬浮胶囊 + 全宽进度条，下次打开播放器生效。");
+                            setStatus("播放器界面：" + playerNames[pick] + "，下次打开播放器生效。");
                         }));
         boolean ffmpegFirst = Prefs.bool(HawkConfig.EXO_FFMPEG_AUDIO, false);
         rows.add(new Row("FFmpeg 音频解码优先", onOff(ffmpegFirst), () -> {
@@ -9210,7 +9206,7 @@ public class SettingsActivity extends TvActivity {
         // 已知字段逐项验：类型/取值不对只删这一项
         String[][] enums = {
                 {"fluentTheme", "DEEP_SEA|GRAPHITE|INK_GREEN|WINE"},
-                {"homeLayout", "POSTER_WALL|QIYIGUO_BANNER|TENCENT_HOME|EMBY_CINEMA"},
+                {"homeLayout", "POSTER_WALL|QIYIGUO_BANNER|TENCENT_HOME|EMBY_CINEMA|BENTO_GRID"},
                 {"fontScale", "SMALL|NORMAL|LARGE|XLARGE"},
                 {"corner", "SQUARE|STANDARD|ROUND"},
                 {"uiStyle", "CLASSIC|MODERN"},
@@ -9342,24 +9338,26 @@ public class SettingsActivity extends TvActivity {
                     markChangedExternal();
                     setStatus("首页布局：" + Prefs.HOME_LAYOUT_NAMES[pick] + "，返回首页生效。");
                 }));
-        boolean cinemaDetail = Prefs.bool("detail_layout_cinema", true);
-        rows.add(new Row("详情样式", (cinemaDetail ? "剧场版" : "经典版") + " ›", () ->
-                showChoice("详情样式", new String[]{"剧场版", "经典版"},
-                        cinemaDetail ? 0 : 1, pick -> {
-                            boolean ok = Hawk.put("detail_layout_cinema", pick == 0);
-                            if (ok) markChangedExternal();
+        int detailMode0 = Prefs.detailLayoutMode();
+        int detailPick0 = detailMode0 == 1 ? 0 : detailMode0 == 0 ? 1 : 2;
+        String[] detailNames = {"剧场版", "经典版", "便当版"};
+        java.util.function.IntConsumer putDetail = pick -> {
+            int mode = pick == 0 ? 1 : pick == 1 ? 0 : 2;
+            Hawk.put("detail_layout_mode", mode);
+            Hawk.put("detail_layout_cinema", mode != 0);
+        };
+        rows.add(new Row("详情样式", detailNames[detailPick0] + " ›", () ->
+                showChoice("详情样式", detailNames,
+                        detailPick0, pick -> {
+                            putDetail.accept(pick);
+                            markChangedExternal();
                             backToRightList();
-                            if (ok) setStatus("详情样式：" + (pick == 0 ? "剧场版" : "经典版")
+                            setStatus("详情样式：" + detailNames[pick]
                                     + "，下次进详情生效；详情页操作行也能直接切。");
-                            else themeSaveFailed();
-                        })).choices(new String[]{"剧场版", "经典版"}, cinemaDetail ? 0 : 1, pick -> {
-                    if (!Hawk.put("detail_layout_cinema", pick == 0)) {
-                        themeSaveFailed();
-                        rebuildKeepFocus("主题与外观");
-                        return;
-                    }
+                        })).choices(detailNames, detailPick0, pick -> {
+                    putDetail.accept(pick);
                     markChangedExternal();
-                    setStatus("详情样式：" + (pick == 0 ? "剧场版" : "经典版")
+                    setStatus("详情样式：" + detailNames[pick]
                             + "，下次进详情生效；详情页操作行也能直接切。");
                 }));
         String fontScale = currentThemeConfig().optString("fontScale", "NORMAL");
@@ -10145,10 +10143,12 @@ public class SettingsActivity extends TvActivity {
         String[] layoutDesc = {"分类行 + 海报墙，现行版式",
                 "大横幅慢速轮播 + 右侧推荐 + 海报行",
                 "橙色点缀 · 大横幅+右侧轮播图 + 横版卡片行",
-                "影院胶片 · 今日放映+放映队列 + 胶片轨道"};
+                "影院胶片 · 今日放映+放映队列 + 胶片轨道",
+                "大卡 + 右双卡 + 下排横卡，玻璃便当格",
+                "暖色大图 + 胶片齿孔卡，焦点放大扫光"};
         beginGroup("首页布局");
         endGroup();
-        for (int start = 0; start < 4; start += 2) {
+        for (int start = 0; start < Prefs.HOME_LAYOUTS.length; start += 2) {
             LinearLayout pair = new LinearLayout(this);
             pair.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(
@@ -10156,7 +10156,7 @@ public class SettingsActivity extends TvActivity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             if (start > 0) pairLp.topMargin = Ui.dp(this, 14);
             paneArea.addView(pair, pairLp);
-            for (int i = start; i < start + 2; i++) {
+            for (int i = start; i < Math.min(start + 2, Prefs.HOME_LAYOUTS.length); i++) {
                 final int idx = i;
                 View card = layoutCard(i, layoutDesc[i], i == layoutIdx, () -> {
                     if (!putThemeValue("homeLayout", Prefs.HOME_LAYOUTS[idx])) {

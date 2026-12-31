@@ -141,6 +141,8 @@ public class DetailActivity extends TvActivity {
     // true=上下影院（上左播放/上右信息/下选集卡横排），false=上一个经典版。
     // 同一 Activity 同一套数据/播放/选集逻辑，只换容器排布，不重新接通。
     private boolean cinemaLayout = false, cinemaEpGrid = false;
+    private int detailMode = 1; private boolean bentoLayout = false;
+    private TextView bentoEpTv, bentoSrcTv, bentoDanTv;
     private Button layoutBtn, danmakuBtn;
     private LinearLayout cinemaActionRow;
     private LinearLayout cinemaCastRow;
@@ -537,7 +539,9 @@ public class DetailActivity extends TvActivity {
         else if ("TMDB".equals(savedMode)) epMode = 2;
         else if ("SHORT".equals(savedMode)) epMode = 0;
         else epMode = Hawk.get("detailEpisodeGrid", true) ? 0 : 2;
-        cinemaLayout = !dramaMode && Prefs.bool("detail_layout_cinema", true);
+        detailMode = dramaMode ? 0 : Prefs.detailLayoutMode();
+        cinemaLayout = !dramaMode && detailMode != 0;
+        bentoLayout = !dramaMode && detailMode == 2;
         cinemaEpGrid = Prefs.bool("detail_cinema_ep_grid", false);
         loadSkip();
         // 预告片功能已删（Koh 定，64/32 都删）：旧自动播开关缓存清掉，
@@ -993,7 +997,7 @@ public class DetailActivity extends TvActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // 布局切换钮：两个版式都在操作行，试了不行当场退回，不用去设置里找
-        layoutBtn = Ui.capsule(this, cinemaLayout ? "经典版" : "剧场版");
+        layoutBtn = Ui.capsule(this, detailMode == 0 ? "剧场版" : detailMode == 1 ? "便当版" : "经典版");
         layoutBtn.setContentDescription("切换详情布局");
         layoutBtn.setOnClickListener(v -> switchDetailLayout());
         danmakuBtn = Ui.capsule(this, "弹幕");
@@ -1055,8 +1059,18 @@ public class DetailActivity extends TvActivity {
             LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             icLp.leftMargin = Ui.dp(this, 34);
-            card.setBackground(null);
-            card.setPadding(0, Ui.dp(this, 2), 0, 0);
+            if (bentoLayout) { // 便当：右上玻璃大卡（预模糊感=半透面板+细边，不实时折射）
+                GradientDrawable glass = new GradientDrawable();
+                glass.setColor(Color.argb(72, 255, 255, 255));
+                glass.setCornerRadius(Ui.dp(this, 18));
+                glass.setStroke(Ui.dp(this, 1), Color.argb(90, 255, 255, 255));
+                card.setBackground(glass);
+                card.setPadding(Ui.dp(this, 20), Ui.dp(this, 14),
+                        Ui.dp(this, 20), Ui.dp(this, 14));
+            } else {
+                card.setBackground(null);
+                card.setPadding(0, Ui.dp(this, 2), 0, 0);
+            }
             titleTv.setTextSize(Ui.sp(this, 32 * Ui.detailTitleScale()));
             titleLogoIv.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
@@ -1124,6 +1138,39 @@ public class DetailActivity extends TvActivity {
             actCinemaLp.topMargin = Ui.dp(this, 16);
             cinemaActionRow = actionRow;
             infoCol.addView(actionRow, actCinemaLp);
+            if (bentoLayout) { // 便当三小格：看到哪集/站源/弹幕，真数据
+                LinearLayout tiles = new LinearLayout(this);
+                tiles.setOrientation(LinearLayout.HORIZONTAL);
+                String[] caps = {"看到", "站源", "弹幕"};
+                TextView[] vals = new TextView[3];
+                for (int i = 0; i < 3; i++) {
+                    LinearLayout tile = new LinearLayout(this);
+                    tile.setOrientation(LinearLayout.VERTICAL);
+                    GradientDrawable tg = new GradientDrawable();
+                    tg.setColor(Color.argb(56, 255, 255, 255));
+                    tg.setCornerRadius(Ui.dp(this, 14));
+                    tg.setStroke(Ui.dp(this, 1), Color.argb(70, 255, 255, 255));
+                    tile.setBackground(tg);
+                    tile.setPadding(Ui.dp(this, 14), Ui.dp(this, 8),
+                            Ui.dp(this, 14), Ui.dp(this, 8));
+                    tile.addView(Ui.text(this, caps[i], 12, Ui.MUTED));
+                    vals[i] = Ui.text(this, "—", 16, Ui.TEXT);
+                    vals[i].setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                    vals[i].setSingleLine(true);
+                    vals[i].setEllipsize(TextUtils.TruncateAt.END);
+                    tile.addView(vals[i]);
+                    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    if (i > 0) tLp.leftMargin = Ui.dp(this, 10);
+                    tiles.addView(tile, tLp);
+                }
+                bentoEpTv = vals[0]; bentoSrcTv = vals[1]; bentoDanTv = vals[2];
+                LinearLayout.LayoutParams tilesLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                tilesLp.topMargin = Ui.dp(this, 12);
+                infoCol.addView(tiles, tilesLp);
+            }
             enforceCinemaActionRow();
             // 首帧前拦截（Koh 2026-12-27：一进界面先显示摸鱼、之后才没）：
             // 每帧绘制前同步强制四颗，多出的钮在画出来之前就摘掉，不闪现；
@@ -1152,7 +1199,7 @@ public class DetailActivity extends TvActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout bottomPanel = new LinearLayout(this);
             bottomPanel.setOrientation(LinearLayout.VERTICAL);
-            bottomPanel.setBackground(cardBg(Ui.PANEL, Color.argb(70, 255, 255, 255)));
+            bottomPanel.setBackground(cardBg(bentoLayout ? Color.argb(46, 255, 255, 255) : Ui.PANEL, Color.argb(70, 255, 255, 255)));
             bottomPanel.setPadding(Ui.dp(this, 16), Ui.dp(this, 10),
                     Ui.dp(this, 16), Ui.dp(this, 12));
             TextView epTitle = (TextView) epHead.getChildAt(0);
@@ -1281,7 +1328,9 @@ public class DetailActivity extends TvActivity {
     /** 切详情布局：存键后带当前集/线路/进度重建本页，退回经典版同路。 */
     private void switchDetailLayout() {
         if (dramaMode) return;
-        Hawk.put("detail_layout_cinema", !cinemaLayout);
+        int nextMode = (detailMode + 1) % 3;
+        Hawk.put("detail_layout_mode", nextMode);
+        Hawk.put("detail_layout_cinema", nextMode != 0);
         android.content.Intent it = getIntent();
         if (episodeIndex >= 0) it.putExtra("episodeIndex", episodeIndex);
         it.putExtra("lineIndex", lineIndex);
@@ -1289,7 +1338,7 @@ public class DetailActivity extends TvActivity {
         if (!TextUtils.isEmpty(vodName)) it.putExtra("name", vodName);
         it.putExtra("danmakuUserOff", danmakuUserOff
                 || (danmaku != null && !danmaku.isEnabled2() && danmaku.hasData()));
-        Toast.makeText(this, cinemaLayout ? "已切回经典版" : "已切剧场版",
+        Toast.makeText(this, "已切" + Prefs.DETAIL_LAYOUT_NAMES[nextMode],
                 Toast.LENGTH_SHORT).show();
         recreate();
     }
@@ -2426,10 +2475,26 @@ public class DetailActivity extends TvActivity {
             if (dur > 0) {
                 paint.setColor(Color.argb(130, 255, 255, 255));
                 canvas.drawRoundRect(0, cy - r, w * Math.min(1f, (float) buffered / dur), cy + r, r, r, paint);
-                paint.setColor(Color.WHITE);
                 float px = w * Math.min(1f, (float) pos / dur);
-                canvas.drawRoundRect(0, cy - r, px, cy + r, r, r, paint);
-                if (!mini) canvas.drawCircle(px, cy, Ui.dp(getContext(), 4), paint);
+                if (!mini && Prefs.integer("mobile_player_style", 0) == 2) {
+                    // 流光进度：粉红渐变粗条+白圆钮，只多一次渐变绘制
+                    float rr = Ui.dp(getContext(), 3);
+                    paint.setShader(new android.graphics.LinearGradient(0, cy, Math.max(px, 1), cy,
+                            0xFFFF4D6D, 0xFFFF8FA3, android.graphics.Shader.TileMode.CLAMP));
+                    canvas.drawRoundRect(0, cy - rr, px, cy + rr, rr, rr, paint);
+                    paint.setShader(null);
+                    paint.setColor(Color.WHITE);
+                    canvas.drawCircle(px, cy, Ui.dp(getContext(), 6), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(Ui.dp(getContext(), 2));
+                    paint.setColor(0xFFFF4D6D);
+                    canvas.drawCircle(px, cy, Ui.dp(getContext(), 7), paint);
+                    paint.setStyle(Paint.Style.FILL);
+                } else {
+                    paint.setColor(Color.WHITE);
+                    canvas.drawRoundRect(0, cy - r, px, cy + r, r, r, paint);
+                    if (!mini) canvas.drawCircle(px, cy, Ui.dp(getContext(), 4), paint);
+                }
                 if (mini) return;
                 paint.setColor(Ui.PINK);
                 if (skipIntro > 0) {
@@ -2900,14 +2965,22 @@ public class DetailActivity extends TvActivity {
      *  + 全宽进度条（时间/胶囊行仍内缩对齐）。中央不放控件，电视只用底栏。 */
     private void applyControlStyle() {
         if (chromeBottom == null) return;
-        boolean cinema = Prefs.integer("mobile_player_style", 0) == 1;
+        int style = Prefs.integer("mobile_player_style", 0);
+        boolean cinema = style == 1;
         if (cinema) chromeBottom.setBackground(null);
-        else {
+        else if (style == 2) { // 流光：底部玻璃胶囊条（半透+细边，照预览）
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.argb(96, 38, 44, 58));
+            bg.setCornerRadius(Ui.dp(this, 22));
+            bg.setStroke(Ui.dp(this, 1), Color.argb(90, 255, 255, 255));
+            chromeBottom.setBackground(bg);
+        } else {
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(Color.argb(140, 10, 14, 20));
             bg.setCornerRadius(Ui.dp(this, 16));
             chromeBottom.setBackground(bg);
         }
+        if (progressView != null) progressView.invalidate();
         int pad = cinema ? 0 : Ui.dp(this, 14);
         chromeBottom.setPadding(pad, cinema ? 0 : Ui.dp(this, 10), pad,
                 cinema ? 0 : Ui.dp(this, 10));
@@ -2961,8 +3034,8 @@ public class DetailActivity extends TvActivity {
                 () -> showSkipPage(backRow.apply(r0 + 1)));
         add.accept("长按倍速  " + speedLabel(longPressSpeed()),
                 () -> showLongPressSpeed(backRow.apply(r0 + 2)));
-        add.accept("控件样式  " + (Prefs.integer("mobile_player_style", 0) == 1
-                        ? "影院" : "经典"),
+        add.accept("控件样式  " + new String[]{"经典", "影院", "流光"}[
+                        Math.max(0, Math.min(2, Prefs.integer("mobile_player_style", 0)))],
                 () -> showControlStyle(backRow.apply(r0 + 3)));
         add.accept("倍速选择  " + speedLabel(speed),
                 () -> showSpeed(dock[11], backRow.apply(r0 + 4)));
@@ -3065,7 +3138,8 @@ public class DetailActivity extends TvActivity {
         List<String> labels = new ArrayList<>();
         labels.add("经典");
         labels.add("影院");
-        int sel = Prefs.integer("mobile_player_style", 0) == 1 ? 1 : 0;
+        labels.add("流光");
+        int sel = Math.max(0, Math.min(2, Prefs.integer("mobile_player_style", 0)));
         showPanel(dock[11], labels, sel, idx -> {
             Hawk.put("mobile_player_style", idx);
             applyControlStyle();
@@ -5044,9 +5118,10 @@ public class DetailActivity extends TvActivity {
      * 片段跳过整套照 A（SegmentRepository + SegmentRules + SegmentControls +
      * PlayerSession.syncSegments/handleSegment）：
      * 数据源双源并行——主源 theintrodb（TMDB id + 季/集 + 时长），
-     * 副源 introdb（IMDb id + 季/集，电影 is_movie=true）；双源一致（起止差
-     * ≤2 秒）才 auto 自动倒计时，不一致只给手动胶囊；片头自动限剧集
-     * 5–180 秒；credits 尾随彩蛋拆 bonus、贴尾拆 next（下一集）。
+     * 副源 introdb（IMDb id + 季/集，电影 is_movie=true）；片头识别到就
+     * auto 自动倒计时自己跳（Koh 2026-12-31 定，不再卡双源起止差 ≤2 秒，
+     * 双源不一致时取交集、跳得少一点），其余片段双源一致才 auto、
+     * 不一致只给手动胶囊；credits 尾随彩蛋拆 bonus、贴尾拆 next（下一集）。
      * 开关照 A 同键：tmdbIntegrationEnabled（默认开）+
      * tmdbSegmentMatchEnabled（默认关）+ t4_tmdb_match_config 逐站源（默认开）。
      */
@@ -5237,6 +5312,7 @@ public class DetailActivity extends TvActivity {
                         sb.append(segmentLabel((String) seg[0])).append(" ")
                                 .append(fmt((Long) seg[1])).append("–")
                                 .append(fmt((Long) seg[2]));
+                        if (Boolean.TRUE.equals(seg[3])) sb.append("（自动跳）");
                     }
                     notifySegmentState(fEp + ":" + fLine + ":ok", sb.toString());
                 }
@@ -5418,7 +5494,7 @@ public class DetailActivity extends TvActivity {
         }
     }
 
-    /** 照 A segmentRules：双源一致才 auto，片头时长 5-180 秒（剧）才自动。 */
+    /** segmentRules：片头识别到就 auto 自己跳，其余双源一致才 auto。 */
     private List<Object[]> segmentRules(JSONObject first, JSONObject second,
                                         long duration, boolean movie) {
         List<Object[]> result = new ArrayList<>();
@@ -5446,15 +5522,29 @@ public class DetailActivity extends TvActivity {
             for (long[] part : parts) {
                 boolean paired = other != null && matches.size() == 1
                         && matches.get(0) == part;
-                long start = paired ? Math.max(part[0], other[0]) : part[0];
-                long end = paired ? Math.min(part[1], other[1]) : part[1];
+                // 双源只要重叠就取交集：片头自动跳时 end 取小，少跳不跳过头
+                boolean overlap = other != null && !primary.isEmpty()
+                        && part[0] < other[1] && other[0] < part[1];
+                long start = overlap ? Math.max(part[0], other[0]) : part[0];
+                long end = overlap ? Math.min(part[1], other[1]) : part[1];
                 boolean consistent = primary.isEmpty() || other == null
                         || (paired && Math.abs(part[0] - other[0]) <= 2000
                                 && Math.abs(part[1] - other[1]) <= 2000);
-                boolean auto = consistent
-                        && (second == null || !second.optBoolean("no_" + otherKey, false))
-                        && (!kind.equals("intro") || (!movie && end - start >= 5000
-                                && end - start <= 180000));
+                // Koh 2026-12-31：片头能识别到就让它自己跳——不再要求
+                // 双源起止差 ≤2 秒、副源没报 no_intro、剧集且 5–180 秒，
+                // 这些门槛让识别到的片头只出手动胶囊、不会自己跳。
+                // 只留防误跳的宽界：片头段 3 秒–5 分钟、起点在前 10 分钟内；
+                // 双源不一致时上面已取交集（end 取小），宁可少跳不跳过头。
+                // 倒计时 5 秒+取消钮照旧，用户点 × 本段不再跳。
+                boolean auto;
+                if (kind.equals("intro")) {
+                    auto = end - start >= 3000 && end - start <= 300000
+                            && start <= 600000;
+                } else {
+                    auto = consistent
+                            && (second == null
+                                    || !second.optBoolean("no_" + otherKey, false));
+                }
                 if (!kind.equals("credits")) {
                     result.add(new Object[]{kind, start, end, auto});
                 } else if (bonus > start && bonus < duration) {
@@ -6944,7 +7034,7 @@ public class DetailActivity extends TvActivity {
             danmakuBtn.setMinWidth(Ui.dp(this, 64));
         }
         if (layoutBtn != null) {
-            layoutBtn.setText("经典版");
+            layoutBtn.setText(detailMode == 1 ? "便当版" : "经典版");
             layoutBtn.setMinWidth(Ui.dp(this, 88));
         }
         if (collectBtn != null) collectBtn.setMinWidth(Ui.dp(this, 64));
@@ -6999,6 +7089,11 @@ public class DetailActivity extends TvActivity {
                             ? "请选择集数" : "正在播放：" + epName);
         }
         refreshEpRangeBar();
+        if (bentoLayout && bentoEpTv != null) {
+            bentoEpTv.setText(episodeIndex >= 0 ? "第" + (episodeIndex + 1) + "集" : "未开始");
+            bentoSrcTv.setText(lineName);
+            bentoDanTv.setText(danmakuWantedOn() ? "已开启" : "已关闭");
+        }
         if (cinemaLayout) enforceCinemaActionRow();
         if (continueBtn != null) {
             boolean playing = player != null && player.isPlaying();

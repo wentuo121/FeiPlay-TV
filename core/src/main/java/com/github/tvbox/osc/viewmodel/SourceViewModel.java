@@ -222,7 +222,7 @@ public class SourceViewModel extends ViewModel {
         Future<?> submit(SourceBean bean, int priority, Runnable task) {
             String laneKey;
             if (bean == null || TextUtils.isEmpty(bean.getKey())) laneKey = "__misc__";
-            else if (bean.getApi() != null && bean.getApi().contains(".py")) laneKey = "__python__";
+            else if (bean.getSpiderApi().contains(".py")) laneKey = "__python__";
             else laneKey = bean.getKey();
             LaneTask laneTask = new LaneTask(priority, seqGen.incrementAndGet(), task);
             synchronized (this) {

@@ -1975,8 +1975,10 @@ final class Ui {
     // 1 = 奇异果大横幅（HOME_LAYOUT_NAMES 下标，无代码按常量引用）
     static final int HOME_TENCENT = 2;       // 腾讯风格：横幅 + 5 列横卡
     static final int HOME_EMBY = 3;          // Emby影院：横幅 + 5 列横卡
+    static final int HOME_BENTO = 4;         // 便当网格：大卡+右双卡+5列横卡
+    static final int HOME_FILM = 5;          // 胶片惯性：全宽暖色大图+胶片齿孔横卡
     private static final String[] HOME_LAYOUT_NAMES = {
-            "POSTER_WALL", "QIYIGUO_BANNER", "TENCENT_HOME", "EMBY_CINEMA"};
+            "POSTER_WALL", "QIYIGUO_BANNER", "TENCENT_HOME", "EMBY_CINEMA", "BENTO_GRID", "FILM_INERTIA"};
 
     /** 读首页布局档位：优先原版 A 的 themeConfig JSON（homeLayout 字段），
      *  其次原生键 native_home_layout（同名字符串或序号），都没有回海报墙。 */

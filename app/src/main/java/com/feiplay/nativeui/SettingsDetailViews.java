@@ -515,6 +515,39 @@ final class SettingsDetailViews {
                     float l = i * (cw + gap);
                     box(cv, l, rowT, l + cw, rowT + rowH, fill, 6, 0, 0);
                 }
+            } else if (kind == 5) { // 胶片惯性：全宽暖色大图+齿孔条+下排五卡
+                float bh = Ui.dp(getContext(), 40);
+                box(cv, 0, 0, w, bh, 0xFF2A1608, 8, 0xFFFF9F43, 2);
+                float toothT = bh + Ui.dp(getContext(), 3);
+                float toothW = Ui.dp(getContext(), 7), toothH = Ui.dp(getContext(), 4);
+                float pad = Ui.dp(getContext(), 3);
+                float span = w - pad * 2 - toothW;
+                for (int i = 0; i < 12; i++) {
+                    float l = pad + span * i / 11f;
+                    box(cv, l, toothT, l + toothW, toothT + toothH, 0xFFF3E5C3, 1.5f, 0, 0);
+                }
+                float rowT = toothT + toothH + Ui.dp(getContext(), 3);
+                float rowH = Ui.dp(getContext(), 18);
+                float cw = (w - gap * 4) / 5f;
+                for (int i = 0; i < 5; i++) {
+                    float l = i * (cw + gap);
+                    box(cv, l, rowT, l + cw, rowT + rowH, fill, 6,
+                            i == 1 ? 0xFFFF9F43 : 0, 2);
+                }
+            } else if (kind == 4) { // 便当：大卡+右双卡+下排五卡
+                float bannerW = (w - gap) * 1.45f / 2.45f;
+                float bh = Ui.dp(getContext(), 46);
+                box(cv, 0, 0, bannerW, bh, fill, 8, 0xFFFF4D6D, 2);
+                float sideL = bannerW + gap;
+                float sideH = Ui.dp(getContext(), 20);
+                box(cv, sideL, 0, w, sideH, fill, 6, 0, 0);
+                box(cv, sideL, bh - sideH, w, bh, line, 6, 0, 0);
+                float rowT = bh + gap, rowH = Ui.dp(getContext(), 20);
+                float cw = (w - gap * 4) / 5f;
+                for (int i = 0; i < 5; i++) {
+                    float l = i * (cw + gap);
+                    box(cv, l, rowT, l + cw, rowT + rowH, fill, 6, 0, 0);
+                }
             } else {
                 int green = 0xFF0E2418, greenLine = 0xFF52B54B, tooth = 0xFF2E4A38;
                 float bannerW = (w - gap) * 1.9f / 2.9f;
