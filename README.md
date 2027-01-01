@@ -7,7 +7,7 @@ quickjs），界面全部用 Android 原生 View / RecyclerView 重写，
 
 - 包名 `com.feiplay.tv.native`，可见名 FeiPlay
 - 64 位（arm64-v8a）与 32 位（armeabi-v7a）分开出包，不混包
-- Android 8.0（API 26）及以上，当前版本 1.6.8
+- Android 8.0（API 26）及以上，当前版本 1.6.9
 - 1280×720 设计稿等比缩放，大小电视同布局
 
 ## 下载

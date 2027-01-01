@@ -46,6 +46,13 @@ import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.LoadControl;
+import androidx.media3.exoplayer.analytics.PlayerId;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.TrackGroupArray;
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection;
+import androidx.media3.exoplayer.upstream.Allocator;
+import androidx.media3.common.Timeline;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -356,6 +363,66 @@ public class DetailActivity extends TvActivity {
     private int seamlessAdoptedIdx = -1; // 刚无缝接力的集（起播即出错时重解析恢复一次）
     private String lastPreloadHitSummary = ""; // 照 A 本集起播诊断（播放信息）
     private int seamlessRecoveredIdx = -1;
+    private OutroLoadControl outroLoadControl;
+
+    /** 缓冲只囤到片尾跳过点：到点就跳下一集，片尾尾巴下下来也是白下，
+     *  还跟下一集预载抢网速/内存，尾巴卡一下缓冲被丢又重拉。
+     *  没跳过片尾（无手动/智能片尾、已取消、时长对不上）上限为 0，
+     *  照旧缓冲到结尾。只拦当前集（下一集入队期位置为负，不受影响）。 */
+    private static final class OutroLoadControl implements LoadControl {
+        private final LoadControl delegate;
+        private volatile long outroPointUs = 0;
+        OutroLoadControl(LoadControl delegate) { this.delegate = delegate; }
+        void setOutroPointMs(long ms) { outroPointUs = ms > 0 ? ms * 1000L : 0; }
+        @Override public void onPrepared(PlayerId playerId) { delegate.onPrepared(playerId); }
+        @Override public void onTracksSelected(Parameters parameters, TrackGroupArray trackGroups,
+                ExoTrackSelection[] trackSelections) {
+            delegate.onTracksSelected(parameters, trackGroups, trackSelections);
+        }
+        @Override public void onStopped(PlayerId playerId) { delegate.onStopped(playerId); }
+        @Override public void onReleased(PlayerId playerId) { delegate.onReleased(playerId); }
+        @Override public Allocator getAllocator(PlayerId playerId) {
+            return delegate.getAllocator(playerId);
+        }
+        @Override public long getBackBufferDurationUs(PlayerId playerId) {
+            return delegate.getBackBufferDurationUs(playerId);
+        }
+        @Override public boolean retainBackBufferFromKeyframe(PlayerId playerId) {
+            return delegate.retainBackBufferFromKeyframe(playerId);
+        }
+        @Override public boolean shouldContinueLoading(Parameters parameters) {
+            long cap = outroPointUs;
+            if (cap > 0 && parameters.playbackPositionUs >= 0
+                    && parameters.playbackPositionUs < cap
+                    && parameters.playbackPositionUs + parameters.bufferedDurationUs >= cap)
+                return false;
+            return delegate.shouldContinueLoading(parameters);
+        }
+        @Override public boolean shouldStartPlayback(Parameters parameters) {
+            return delegate.shouldStartPlayback(parameters);
+        }
+        @Override public boolean shouldContinuePreloading(PlayerId playerId, Timeline timeline,
+                MediaSource.MediaPeriodId mediaPeriodId, long bufferedDurationUs) {
+            return delegate.shouldContinuePreloading(playerId, timeline, mediaPeriodId,
+                    bufferedDurationUs);
+        }
+    }
+
+    /** 真会自己跳的片尾点：手动片尾（自动档、时长对得上）或智能「下一集」段；
+     *  没有就返回总时长（缓冲到结尾）。 */
+    private long effectiveOutroPointMs(long dur) {
+        long point = dur;
+        if (skipOutro > 0 && !outroStopped && learnedSkipMode(false) == 2
+                && !skipDurationMismatch(dur))
+            point = Math.min(point, dur - skipOutro * 1000L);
+        if (skipOutro == 0 && episodeIndex < episodes().size() - 1) {
+            for (Object[] seg : smartSegments) {
+                if ("next".equals(seg[0]) && canCountDown(seg))
+                    point = Math.min(point, (Long) seg[1]);
+            }
+        }
+        return Math.max(0, point);
+    }
     // 生命周期：销毁守卫 + observeForever 解绑清单 + 后台暂停/回前台续播
     private volatile boolean destroyed = false;
     private boolean resumed = false;
@@ -463,6 +530,8 @@ public class DetailActivity extends TvActivity {
                 danmaku.setPosition(pos, player.isPlaying(), speed);
                 checkPlayWatchdog();
                 autoSkip(pos, dur);
+                if (outroLoadControl != null)
+                    outroLoadControl.setOutroPointMs(dur > 0 ? effectiveOutroPointMs(dur) : 0);
                 if (fullscreen && controlsVisible) updateChrome(pos, dur);
                 updateMiniProgress(pos, dur);
                 // 预载窗口/智能片段拉取/水印都是秒级事，1 秒一拍足够；
@@ -6455,7 +6524,7 @@ public class DetailActivity extends TvActivity {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         player = new ExoPlayer.Builder(this, renderers)
                 .setTrackSelector(trackSelector)
-                .setLoadControl(Ui.playerLoadControl())
+                .setLoadControl(outroLoadControl = new OutroLoadControl(Ui.playerLoadControl()))
                 .build();
         // 与其他应用互斥真消费（mobile_audio_focus）：开时 ExoPlayer 管音频焦点，
         // 其他应用出声/来电自动暂停或压低；关时不抢焦点。
@@ -7597,6 +7666,7 @@ public class DetailActivity extends TvActivity {
 
     /** 换集/换线/退页取消预载：摘掉已入队的下一集，过期解析结果作废。 */
     private void cancelPreload() {
+        if (outroLoadControl != null) outroLoadControl.setOutroPointMs(0);
         preloadGeneration++;
         if (preloadResolveToken != null) preloadResolveToken.cancel();
         try { NextEpisodeMediaCache.get(this).stopPrecache(); } catch (Throwable ignored) {}
@@ -7660,8 +7730,10 @@ public class DetailActivity extends TvActivity {
             }
             if (preloadRefreshCount > 2) { notePreloadFailure(next); return; }
         }
-        long outroMs = skipOutro > 0 ? skipOutro * 1000L : 0;
-        long effectiveEnd = dur > outroMs ? dur - outroMs : dur;
+        // 有效结尾 = 片尾跳过点（手动或智能），没跳过就是真结尾；
+        // 预载窗口全按这个点算，不按总时长。
+        long effectiveEnd = effectiveOutroPointMs(dur);
+        if (outroLoadControl != null) outroLoadControl.setOutroPointMs(effectiveEnd);
         long remaining = Math.max(0, effectiveEnd - pos);
         float sp = Math.max(1f, Math.min(4f, speed));
         long wallRemaining = (long) (remaining / sp);
@@ -7707,8 +7779,30 @@ public class DetailActivity extends TvActivity {
         boolean l2Window = isLong ? wallRemaining <= 90_000
                 : (pos * 100 >= effectiveEnd * 75 || wallRemaining <= 45_000);
         long bufferedAhead = Math.max(0, player.getBufferedPosition() - pos);
-        boolean bufferHealthy = bufferedAhead >= 15_000
-                || (remaining <= 18_000 && bufferedAhead >= Math.max(0, remaining - 3_000));
+        // 本集先缓冲到片尾点（容差 3 秒，段边界/时长误差），才许下一集
+        // 预缓存/入队抢网速；没到就等，免得尾巴卡一下缓冲被丢又重拉。
+        boolean bufferedToOutro = player.getBufferedPosition() >= effectiveEnd - 3_000
+                || bufferedAhead >= Math.max(0, remaining - 3_000);
+        // 预缓存已启动后本集缓冲被丢（出错恢复等）：先停预缓存让本集，
+        // 缓冲回片尾点再续（已落盘分片保留）。
+        if (precacheStartedFor == next && !precacheDone && !bufferedToOutro
+                && player.getBufferedPosition() < effectiveEnd - 15_000) {
+            try { NextEpisodeMediaCache.get(this).stopPrecache(); } catch (Throwable ignored) {}
+            precacheStartedFor = -1;
+            precacheFailed = false;
+        }
+        // 已入队的下一集同理：本集缓冲掉下去且离片尾还远，先摘队列让本集，
+        // 缓冲回片尾点后下面会重新入队。
+        if (preloadQueued && remaining > 20_000
+                && player.getBufferedPosition() < effectiveEnd - 15_000) {
+            try {
+                int cur = player.getCurrentMediaItemIndex();
+                int count = player.getMediaItemCount();
+                if (count > cur + 1) player.removeMediaItems(cur + 1, count);
+            } catch (Throwable ignored) {}
+            preloadQueued = false;
+        }
+        boolean bufferHealthy = bufferedToOutro;
         boolean precacheEligible = preloadUrl != null && precacheEligible(preloadUrl);
         if (precache && l2Window && bufferHealthy && preloadIdx == next && precacheEligible
                 && precacheStartedFor != next && canStartPrecacheNow()
@@ -7724,7 +7818,7 @@ public class DetailActivity extends TvActivity {
         boolean l3Window = effectiveEnd >= 90_000 ? wallRemaining <= 45_000
                 : (pos * 100 >= effectiveEnd * 55 || wallRemaining <= 45_000);
         if (seamless && !preloadQueued && preloadIdx == next && preloadUrl != null
-                && preloadQueueFailedFor != next
+                && preloadQueueFailedFor != next && bufferedToOutro
                 && l3Window && seamlessEligible(preloadUrl) && l2Ready) {
             try {
                 NextEpisodeMediaCache.get(this).stopPrecache();
