@@ -50,7 +50,7 @@ import java.util.concurrent.Future;
  *  模糊；WS 轨道预留；旧条目头指针清理；逐帧循环在跑不重复 invalidate。 */
 public class DanmakuView extends View {
     private static class Item {
-        float timeSec; String text; int lane; float width; int index;
+        float timeSec; float showSec; String text; int lane; float width; int index;
         int color = Color.WHITE; int[] gradientStops;
         Shader shader; float shaderW = -1f; float shaderH = -1f;
         int mode = 1;                 // 1 滚动 4 底部固定 5 顶部固定（源 param 第2段）
@@ -100,6 +100,10 @@ public class DanmakuView extends View {
     private int strokeStyle = DanmuStyle.STROKE_OUTLINE;
     private int marginPx = 8;
     private int dp30;
+    private float refWidthPx;
+    /** 入场门：开关/装数据/seek 后只放此后开始的滚动条目，
+     *  已在半屏的旧条目不许突然冒出来，必须从最右边进。 */
+    private float entryGateSec = -1e9f;
     private boolean frameRunning = false;
     /** items 头指针：已滚完的旧条目只推进指针，不每条搬移整个列表。 */
     private int itemsHead = 0;
@@ -172,6 +176,7 @@ public class DanmakuView extends View {
     public DanmakuView(Context c) {
         super(c);
         dp30 = Ui.dp(c, 30);
+        refWidthPx = Ui.dp(c, 1280);
         degradeTier = lite ? 1 : 0;
         Prefs.migrateThemeDanmakuKeys();
         readParams();
@@ -225,8 +230,9 @@ public class DanmakuView extends View {
         s.marginPx = marginPx; s.textSize = paint.getTextSize();
         s.outlineOff = outlineOff; s.typeface = paint.getTypeface();
         s.style = style; s.gen = spriteGen;
-        // 轨道排布要知道画面宽算入场清尾时间；还没量到就按 1280dp 画布估
-        s.viewWidth = getWidth() > 0 ? getWidth() : Ui.dp(getContext(), 1280);
+        // 速度恒定：以 1280dp 画布宽为基准算 px/s，长短条同速不追尾；
+        // 小窗/全屏同速，轨道清尾时间两处一致，不会一处排好另一处叠。
+        s.viewWidth = (int) refWidthPx;
         return s;
     }
 
@@ -270,6 +276,7 @@ public class DanmakuView extends View {
             post(() -> {
                 if (gen != dataGen || liveActive) return; // 已换集/切直播，丢弃
                 pendingData = false;
+                entryGateSec = currentPosMs() / 1000f;
                 aheadUntilSec = nowSec + 15f;
                 clearItems();
                 items.addAll(built);
@@ -318,6 +325,7 @@ public class DanmakuView extends View {
                 // param: 时间,模式,字号,颜色,…（Bilibili 口径，照 A 解析）
                 String[] parts = d.getParam().split(",");
                 it.timeSec = Float.parseFloat(parts[0]);
+                it.showSec = it.timeSec;
                 if (parts.length > 1) {
                     try { it.mode = Integer.parseInt(parts[1].trim()); }
                     catch (Exception ignored) { it.mode = 1; }
@@ -369,7 +377,7 @@ public class DanmakuView extends View {
             List<Item> built = new ArrayList<>(old.size());
             for (Item o : old) {
                 Item it = new Item();
-                it.timeSec = o.timeSec; it.text = o.text; it.index = o.index;
+                it.timeSec = o.timeSec; it.showSec = o.timeSec; it.text = o.text; it.index = o.index;
                 it.mode = o.mode; it.origColor = o.origColor;
                 built.add(it);
             }
@@ -401,7 +409,7 @@ public class DanmakuView extends View {
                                 bottomFixedFreeAt[o.lane],
                                 o.timeSec + FIXED_DURATION);
                 }
-                Collections.sort(items, (a, b) -> Float.compare(a.timeSec, b.timeSec));
+                Collections.sort(items, (a, b) -> Float.compare(a.showSec, b.showSec));
                 itemsHead = 0;
                 registerSprites(built);
                 invalidate();
@@ -444,6 +452,7 @@ public class DanmakuView extends View {
         // 测完宽再排轨道：按每条真实宽度算清尾时间找空轨道，
         // 旧版按序号轮转，忙轨道也硬塞、空轨道闲着，同轨叠字。
         assignLanes(list, snap);
+        Collections.sort(list, (a, b) -> Float.compare(a.showSec, b.showSec));
         return gen == dataGen;
     }
 
@@ -490,17 +499,27 @@ public class DanmakuView extends View {
                     if (freeAt[i] <= it.timeSec) { lane = i; break; }
                 }
                 it.lane = lane;
+                it.showSec = it.timeSec;
                 if (lane >= 0) freeAt[lane] = it.timeSec + FIXED_DURATION;
             } else {
+                // 恒定速度下找最早能进的轨道；全忙就顺延入场（仍从最右边进），
+                // 顺延超 2.5 秒宁可丢弃也不硬塞重叠。旧版全忙也塞最早轨道，
+                // 且长条比短条快会追尾——视频里顶上叠成一团就是这么来的。
+                float speed = Math.max(1f, snap.viewWidth) / snap.duration;
                 int lane = 0;
+                float start = Math.max(it.timeSec, scrollFreeAt[0]);
                 for (int i = 1; i < snap.lanes; i++) {
-                    if (scrollFreeAt[i] < scrollFreeAt[lane]) lane = i;
+                    float cand = Math.max(it.timeSec, scrollFreeAt[i]);
+                    if (cand < start) { start = cand; lane = i; }
                 }
-                it.lane = lane;
-                float clearSec = snap.duration
-                        * (it.width + gap) / Math.max(1f, snap.viewWidth + it.width);
-                scrollFreeAt[lane] = Math.max(scrollFreeAt[lane], it.timeSec)
-                        + clearSec;
+                if (start - it.timeSec > 2.5f) {
+                    it.lane = -1;
+                    it.showSec = it.timeSec;
+                } else {
+                    it.lane = lane;
+                    it.showSec = start;
+                    scrollFreeAt[lane] = start + (it.width + gap) / speed;
+                }
             }
         }
     }
@@ -587,8 +606,8 @@ public class DanmakuView extends View {
         for (Item it : list) {
             // 换集/改外观后旧预画立刻停，不占后台队列堵新集
             if (gen != dataGen || snap.gen != spriteGen) return;
-            if (it.lane < 0 || it.timeSec < from) continue;
-            if (it.timeSec > to || made >= 160 || used >= budget) break;
+            if (it.lane < 0 || it.showSec < from) continue;
+            if (it.showSec > to || made >= 160 || used >= budget) break;
             if (it.sprite != null && it.spriteGen == snap.gen) {
                 used += it.spriteBytes;
                 continue;
@@ -693,9 +712,9 @@ public class DanmakuView extends View {
         } else {
             // 轨道预留（照原版 A）：找最早空闲的轨道；全忙且要等太久就丢弃，
             // 服务器成批推时屏上不会叠几百条。先用估宽判，省掉丢弃条目的测宽。
-            int viewW = Math.max(getWidth(), 1);
             float estW = trimmed.length() * paint.getTextSize() * 0.62f;
-            float entrySec = duration * estW / (viewW + estW);
+            float entrySec = (estW + paint.getTextSize() * 0.6f)
+                    / (refWidthPx / duration);
             lane = 0;
             for (int i = 1; i < lanes; i++) {
                 if (laneFreeAt[i] < laneFreeAt[lane]) lane = i;
@@ -706,6 +725,7 @@ public class DanmakuView extends View {
         }
         Item it = new Item();
         it.timeSec = startSec;
+        it.showSec = startSec;
         it.text = trimmed;
         it.index = liveSeq++;
         it.lane = lane;
@@ -725,12 +745,12 @@ public class DanmakuView extends View {
         }
         // 保持时间序（二分可见窗口靠它）：正常追加末尾，回退时插入
         int pos = items.size();
-        while (pos > itemsHead && items.get(pos - 1).timeSec > it.timeSec) pos--;
+        while (pos > itemsHead && items.get(pos - 1).showSec > it.showSec) pos--;
         items.add(pos, it);
         // 实时流无限增长：头指针推进清旧条目，攒够 1024 条再整体压缩一次
         float cutoff = nowSec - duration - 5f;
         while (itemsHead < items.size()
-                && items.get(itemsHead).timeSec < cutoff) itemsHead++;
+                && items.get(itemsHead).showSec < cutoff) itemsHead++;
         if (items.size() - itemsHead > 2000) {
             itemsHead = items.size() - 2000;
         }
@@ -749,6 +769,7 @@ public class DanmakuView extends View {
     public boolean isEnabled2() { return enabled; }
 
     public void setEnabled2(boolean on) {
+        if (on && !enabled) entryGateSec = currentPosMs() / 1000f;
         enabled = on;
         setVisibility(on ? VISIBLE : GONE);
         invalidate();
@@ -771,6 +792,10 @@ public class DanmakuView extends View {
             return;
         }
         long nowMs = SystemClock.uptimeMillis();
+        if (Math.abs(ms - currentPosMs()) > 1500) {
+            // seek/续播跳位：旧位置的半屏条目全作废，新条目从最右边进
+            entryGateSec = ms / 1000f;
+        }
         if (isPlaying && playing && !frozen) {
             long predicted = basePosMs
                     + (long) ((nowMs - baseTimeMs) * playSpeed);
@@ -802,9 +827,9 @@ public class DanmakuView extends View {
         // 全部条目都滚完就停逐帧空转；新条目进来（addLive/setPosition）会重启。
         // 第一条还没到时也先停，500ms 校准会再判、临近了自动重启。
         float nowSec = currentPosMs() / 1000f;
-        float lastEnd = items.get(items.size() - 1).timeSec + duration;
+        float lastEnd = items.get(items.size() - 1).showSec + duration * 3f;
         return nowSec <= lastEnd
-                && nowSec + 0.6f >= items.get(itemsHead).timeSec;
+                && nowSec + 0.6f >= items.get(itemsHead).showSec;
     }
 
     private void postFrame() {
@@ -886,10 +911,10 @@ public class DanmakuView extends View {
         // 首行字头/末行字脚被窗边切掉。
         Paint.FontMetrics fm = paint.getFontMetrics();
         float textH = Math.max(1f, fm.descent - fm.ascent);
-        int effLanes = Math.max(1, Math.min(lanes, (int) (h / textH)));
-        float laneH = Math.min(dp30, h / (float) (effLanes + 2));
-        float stride = effLanes <= 1 ? 0f
-                : Math.min(laneH + marginPx, (h - textH) / (effLanes - 1f));
+        // 行距不许小于字高：小窗宁可少画几行，也不把多行压叠在一起
+        float stride = Math.max(dp30 + marginPx, textH + marginPx);
+        int effLanes = Math.max(1, Math.min(lanes,
+                (int) ((h - textH) / stride) + 1));
         float baseSize = paint.getTextSize();
         int alphaByte = Math.round(255 * alpha);
         int cap = drawCap();
@@ -899,11 +924,11 @@ public class DanmakuView extends View {
         int textBudget = degradeTier == 0 ? 10 : 4;
         Snapshot snap = null;
         // 可见窗口：timeSec ∈ [now-duration, now]，二分起点只画这一段
-        float from = now - duration;
+        float from = now - duration * 3f;
         int lo = itemsHead, hi = items.size();
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (items.get(mid).timeSec < from) lo = mid + 1;
+            if (items.get(mid).showSec < from) lo = mid + 1;
             else hi = mid;
         }
         // 先数可见条数：超同屏上限时按条目序号哈希均匀抽稀，
@@ -912,11 +937,14 @@ public class DanmakuView extends View {
         int visible = 0;
         for (int i = lo; i < items.size(); i++) {
             Item it = items.get(i);
-            float age = now - it.timeSec;
+            float age = now - it.showSec;
             if (age < 0) break;
-            if (it.lane < 0) continue;
+            if (it.lane < 0 || it.lane >= effLanes) continue;
             boolean fixed = it.mode == 4 || it.mode == 5;
-            if (age <= (fixed ? FIXED_DURATION : duration)) visible++;
+            if (!fixed && it.showSec < entryGateSec - 0.02f) continue;
+            float travel = fixed ? FIXED_DURATION
+                    : duration * (w + it.width) / refWidthPx;
+            if (age <= travel) visible++;
         }
         float keepRatio = visible > cap ? (float) cap / visible : 1f;
         int drawn = 0;
@@ -925,11 +953,16 @@ public class DanmakuView extends View {
         for (int pass = 0; pass < 2 && drawn < cap; pass++) {
             for (int i = lo; i < items.size() && drawn < cap; i++) {
                 Item it = items.get(i);
-                float age = now - it.timeSec;
+                float age = now - it.showSec;
                 if (age < 0) break;
-                if (it.lane < 0) continue;
+                // 超出窗高能容的行直接不画：旧版 lane%effLanes 把多行
+                // 折到同一行互相盖住，是重叠的另一半原因
+                if (it.lane < 0 || it.lane >= effLanes) continue;
                 boolean fixed = it.mode == 4 || it.mode == 5;
-                if (age > (fixed ? FIXED_DURATION : duration)) continue;
+                if (!fixed && it.showSec < entryGateSec - 0.02f) continue;
+                float travel = fixed ? FIXED_DURATION
+                        : duration * (w + it.width) / refWidthPx;
+                if (age > travel) continue;
                 if (keepRatio < 1f) {
                     long hash = (it.index * 2654435761L) & 0xFFFFFFFFL;
                     if (hash / 4294967296.0 >= keepRatio) continue;
@@ -939,11 +972,11 @@ public class DanmakuView extends View {
                 float x = fixed
                         ? Math.max(0f, Math.min((w - it.width) / 2f,
                                 Math.max(0f, w - it.width)))
-                        : w - (w + it.width) * (age / duration);
+                        : w - (refWidthPx / duration) * age; // age=0 时 x=w，最右边进
                 if (x + it.width < 0 || x > w) continue;
-                int lane = it.lane % effLanes;
+                int lane = it.lane;
                 float y = it.mode == 4
-                        ? h - fm.descent - stride * (effLanes - 1 - lane)
+                        ? h - fm.descent - stride * lane
                         : -fm.ascent + stride * lane;
                 if (h >= textH) y = Math.max(-fm.ascent,
                         Math.min(h - fm.descent, y));

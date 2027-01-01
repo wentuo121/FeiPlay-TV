@@ -214,7 +214,6 @@ public class MainActivity extends TvActivity {
     private ImageView bannerPosterFit;
     private View bannerDim;
     private View filmWarm;      // 胶片档暖色压暗层（预渲染渐变，只切显隐）
-    private View filmStripBar;  // 胶片档齿孔条（静态绘制，横幅与卡行之间）
     private ImageView bannerLogo;
     private TextView bannerEyebrow;
     private View bannerEyebrowBar;
@@ -1050,8 +1049,9 @@ public class MainActivity extends TvActivity {
             return Math.max(210, Math.min(300, Math.round(container * 0.58f)));
         if (homeLayout == Ui.HOME_BENTO) // 便当大卡照预览占上半屏
             return Math.max(260, Math.min(330, Math.round(container * 0.60f)));
-        if (homeLayout == Ui.HOME_FILM) // 胶片大图占上半，下方整行胶片卡要全露
-            return Math.max(250, Math.min(275, Math.round(container * 0.47f)));
+        if (homeLayout == Ui.HOME_FILM) // 胶片大图占上半；大图下齿孔条已去掉，
+            // 那32dp全给大图（264→296），覆盖层总高不变、第一行不移位
+            return Math.max(282, Math.min(307, Math.round(container * 0.47f) + 32));
         return Math.max(180, Math.min(260, Math.round(container * 0.52f)));
     }
 
@@ -1241,28 +1241,6 @@ public class MainActivity extends TvActivity {
         rowLp.topMargin = Ui.dp(this, 10);
         bannerOverlay.addView(bannerRow, rowLp);
 
-        // 胶片齿孔条：奶油色圆角齿孔一排，静态绘制一次，胶片档才显
-        filmStripBar = new View(this) {
-            private final android.graphics.Paint toothPaint =
-                    new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(android.graphics.Canvas cv) {
-                toothPaint.setColor(0xFFF3E5C3);
-                float tw = Ui.dp(MainActivity.this, 26);
-                float th = Ui.dp(MainActivity.this, 13);
-                float step = Ui.dp(MainActivity.this, 58);
-                float r = Ui.dp(MainActivity.this, 4);
-                float top = (getHeight() - th) / 2f;
-                for (float x = Ui.dp(MainActivity.this, 4);
-                        x + tw <= getWidth(); x += step) {
-                    cv.drawRoundRect(x, top, x + tw, top + th, r, r, toothPaint);
-                }
-            }
-        };
-        filmStripBar.setVisibility(View.GONE);
-        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 24));
-        stripLp.topMargin = Ui.dp(this, 8);
-        bannerOverlay.addView(filmStripBar, stripLp);
 
         sectionTitle = Ui.text(this, "热播推荐", 17, Ui.TEXT);
         sectionTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -1487,8 +1465,7 @@ public class MainActivity extends TvActivity {
     /** 覆盖层高 = 10 + 横幅高 + 14 + 分区标题行高；海报墙 paddingTop 同步让位。 */
     private int bannerOverlayHeightPx() {
         if (!bannerVisible()) return 0;
-        int strip = homeLayout == Ui.HOME_FILM ? 8 + 24 : 0;
-        return Ui.dp(this, 10 + bannerHeightDp() + strip + 14 + 26);
+        return Ui.dp(this, 10 + bannerHeightDp() + 14 + 26);
     }
 
     private void syncBannerPadding() {
@@ -1629,8 +1606,6 @@ public class MainActivity extends TvActivity {
         bannerEyebrowBar.setBackgroundColor(eyebrowColor);
         if (filmWarm != null)
             filmWarm.setVisibility(film ? View.VISIBLE : View.GONE);
-        if (filmStripBar != null)
-            filmStripBar.setVisibility(film ? View.VISIBLE : View.GONE);
         if (bannerOverlay != null)
             bannerOverlay.setBackgroundColor(film ? 0xFF140B05 : Ui.BG);
         bannerTexts.setPadding(Ui.dp(this, 36), 0, Ui.dp(this, 24),
@@ -4552,7 +4527,7 @@ public class MainActivity extends TvActivity {
 
         class Holder extends RecyclerView.ViewHolder {
             ImageView img; TextView title; TextView note; View shine;
-            android.graphics.drawable.Drawable filmBg;
+            android.graphics.drawable.Drawable filmBg, filmBgTop;
             Holder(View root, ImageView i, TextView t, TextView n, View sh) {
                 super(root); img = i; title = t; note = n; shine = sh;
             }
@@ -4622,7 +4597,7 @@ public class MainActivity extends TvActivity {
             }
             h.title.setText(v.name == null ? "" : v.name);
             h.note.setText(stripHtml(v.note)); // 备注剥 HTML 标签不显源码
-            applyFilmCardStyle(h);
+            applyFilmCardStyle(h, pos);
             // 同图重绑跳过加载（Ui.loadPoster 内含 picModel 防盗链头处理）
             Ui.loadPoster(MainActivity.this, h.img, v.pic, posterWidth(), posterHeight());
             // 单击直达详情；长按封面拿片名进搜索搜各站源（照现版长按快搜）。
@@ -4664,14 +4639,25 @@ public class MainActivity extends TvActivity {
                 filmFocusAnim(h, p, focused);
             });
         }
-        /** 胶片档卡面：黑胶片底+上下齿孔、奶油标题、橙备注；切回别的档全复位。
+        /** 胶片档卡面：小卡片尺寸/内边距和原版一模一样，只改点点——
+         *  卡底一排齿孔（每排小封面一排点，行与行之间不再双排）；
+         *  第一排封面上边一排齿孔（他点名要），其余排上边不画点，
+         *  但顶部内边距不收，卡片高度/位置不动。
+         *  奶油标题、橙备注；切回别的档全复位。
          *  齿孔是静态绘制的背景图，不逐帧算；焦点框仍只圈图片。 */
-        private void applyFilmCardStyle(Holder h) {
+        private void applyFilmCardStyle(Holder h, int pos) {
             boolean film = homeLayout == Ui.HOME_FILM;
             View card = h.itemView;
             if (film) {
-                if (h.filmBg == null) h.filmBg = filmCardBg();
-                card.setBackground(h.filmBg);
+                boolean firstRow = pos >= 0 && pos < columns;
+                if (firstRow) {
+                    if (h.filmBgTop == null) h.filmBgTop = filmCardBg(true);
+                    card.setBackground(h.filmBgTop);
+                } else {
+                    if (h.filmBg == null) h.filmBg = filmCardBg(false);
+                    card.setBackground(h.filmBg);
+                }
+                // 小卡片不动：内边距恢复原版（上18/下17），只改点画不画
                 card.setPadding(Ui.dp(MainActivity.this, 7),
                         Ui.dp(MainActivity.this, 18),
                         Ui.dp(MainActivity.this, 7),
@@ -4693,7 +4679,7 @@ public class MainActivity extends TvActivity {
             }
         }
 
-        private android.graphics.drawable.Drawable filmCardBg() {
+        private android.graphics.drawable.Drawable filmCardBg(boolean topDots) {
             return new android.graphics.drawable.Drawable() {
                 private final android.graphics.Paint paint =
                         new android.graphics.Paint(
@@ -4711,12 +4697,13 @@ public class MainActivity extends TvActivity {
                     for (float x = b.left + Ui.dp(MainActivity.this, 8);
                             x + tw <= b.right - Ui.dp(MainActivity.this, 4);
                             x += step) {
-                        cv.drawRoundRect(x, b.top + Ui.dp(MainActivity.this, 4),
-                                x + tw, b.top + Ui.dp(MainActivity.this, 4) + th,
-                                tr, tr, paint);
                         cv.drawRoundRect(x, b.bottom - Ui.dp(MainActivity.this, 13),
                                 x + tw, b.bottom - Ui.dp(MainActivity.this, 4),
                                 tr, tr, paint);
+                        if (topDots) // 第一排封面上边一排点，和卡底同规格
+                            cv.drawRoundRect(x, b.top + Ui.dp(MainActivity.this, 4),
+                                    x + tw, b.top + Ui.dp(MainActivity.this, 13),
+                                    tr, tr, paint);
                     }
                 }
                 @Override public void setAlpha(int a) { paint.setAlpha(a); }

@@ -1976,7 +1976,7 @@ final class Ui {
     static final int HOME_TENCENT = 2;       // 腾讯风格：横幅 + 5 列横卡
     static final int HOME_EMBY = 3;          // Emby影院：横幅 + 5 列横卡
     static final int HOME_BENTO = 4;         // 便当网格：大卡+右双卡+5列横卡
-    static final int HOME_FILM = 5;          // 胶片惯性：全宽暖色大图+胶片齿孔横卡
+    static final int HOME_FILM = 5;          // 胶片惯性：全宽暖色大图+胶片齿孔竖海报
     private static final String[] HOME_LAYOUT_NAMES = {
             "POSTER_WALL", "QIYIGUO_BANNER", "TENCENT_HOME", "EMBY_CINEMA", "BENTO_GRID", "FILM_INERTIA"};
 
